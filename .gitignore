@@ -1,0 +1,16 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+ekantin-native/.gradle/
+ekantin-native/build/
+ekantin-native/app/build/
+ekantin-native/local.properties
+ekantin-native/legacy-repo/vendor/
+ekantin-native/legacy-repo/node_modules/
+*.apk
+*.aab

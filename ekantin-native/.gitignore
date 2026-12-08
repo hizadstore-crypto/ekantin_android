@@ -1,0 +1,30 @@
+# Android / Gradle
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+bin/
+gen/
+out/
+.gradle/
+build/
+app/build/
+local.properties
+captures/
+.externalNativeBuild
+.cxx/
+
+# IntelliJ / Android Studio
+*.iml
+.idea/
+*.ipr
+*.iws
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Legacy Laravel heavy dependencies (keep source code & SQL backup, skip vendor)
+legacy-repo/vendor/
+legacy-repo/node_modules/

@@ -1,0 +1,6 @@
+{
+  "name": "e-Kantin Pesantren Native",
+  "description": "Remake aplikasi e-Kantin Pesantren menjadi proyek Android Native (Kotlin + Jetpack Compose + Room SQLite) dengan data backup SQL.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
