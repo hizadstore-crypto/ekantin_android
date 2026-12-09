@@ -12,12 +12,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.ekantin.nativeapp.data.local.SantriEntity
 import com.ekantin.nativeapp.ui.components.SantriCompactCard
+import com.ekantin.nativeapp.ui.components.SegmentedPillBar
 import com.ekantin.nativeapp.ui.components.StatusBadge
 import com.ekantin.nativeapp.ui.components.TransactionItemRow
 import com.ekantin.nativeapp.ui.theme.*
@@ -33,7 +36,7 @@ fun SantriScreen(
     val santriList by viewModel.santriList.collectAsState()
     val canApprove = user?.role in setOf("admin", "pengurus")
 
-    var segment by remember { mutableIntStateOf(0) } // 0 Directory, 1 Approval Queue
+    var segment by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf("Semua") }
     var selectedSantriDetail by remember { mutableStateOf<SantriEntity?>(null) }
@@ -54,7 +57,7 @@ fun SantriScreen(
                     "Saldo +" -> s.saldo > 0
                     "Berhutang" -> s.saldo < 0
                     "Limit >=80%" -> s.isApproachingLimit
-                    "Belum Approval" -> s.statusHutang == "belum_diizinkan"
+                    "Pending" -> s.statusHutang == "belum_diizinkan"
                     else -> true
                 }
             }
@@ -65,51 +68,56 @@ fun SantriScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (canApprove) {
-                TabRow(selectedTabIndex = segment) {
-                    Tab(
-                        selected = segment == 0,
-                        onClick = { segment = 0 },
-                        text = { Text("Data Santri (${santriList.size})") }
-                    )
-                    val pendingCount = santriList.count { it.statusHutang == "belum_diizinkan" }
-                    Tab(
-                        selected = segment == 1,
-                        onClick = { segment = 1 },
-                        text = { Text("Approval ($pendingCount)") }
-                    )
-                }
+                val pendingCount = santriList.count { it.statusHutang == "belum_diizinkan" }
+                SegmentedPillBar(
+                    options = listOf("Semua Santri", "Approval ($pendingCount)"),
+                    selectedIndex = segment,
+                    onSelect = { segment = it },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
             }
 
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Cari santri, NIS, atau kamar...") },
+                placeholder = { Text("Cari nama santri atau kamar...") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedBorderColor = Color.Transparent
+                ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
             )
 
             if (segment == 0) {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(listOf("Semua", "Saldo +", "Berhutang", "Limit >=80%", "Belum Approval")) { mode ->
+                    items(listOf("Semua", "Saldo +", "Berhutang", "Limit >=80%", "Pending")) { mode ->
                         FilterChip(
                             selected = filterMode == mode,
                             onClick = { filterMode = mode },
-                            label = { Text(mode) }
+                            label = { Text(mode) },
+                            border = null,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                selectedContainerColor = EmeraldSoft,
+                                selectedLabelColor = EmeraldDeep
+                            )
                         )
                     }
                 }
             }
 
             LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 84.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 84.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(filteredSantri, key = { it.id }) { santri ->
                     SantriCompactCard(
@@ -123,6 +131,8 @@ fun SantriScreen(
         if (canApprove) {
             FloatingActionButton(
                 onClick = { showCreateDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(16.dp)
@@ -146,6 +156,7 @@ fun SantriScreen(
                 selectedSantriDetail = null
                 editingSantri = freshSantri
             },
+            onDeleted = { selectedSantriDetail = null },
             onDismiss = { selectedSantriDetail = null }
         )
     }
@@ -181,14 +192,19 @@ private fun SantriDetailSheet(
     viewModel: MainViewModel,
     onQuickPos: () -> Unit,
     onEdit: () -> Unit,
+    onDeleted: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val settings by viewModel.settingsMap.collectAsState()
     val transactions by viewModel.observeSantriTransactions(santri.id).collectAsState(initial = emptyList())
     val approvalHistory by viewModel.observeApprovalHistory(santri.id).collectAsState(initial = emptyList())
 
+    val isFonnteReady = settings["whatsapp_status"] == "active" && !settings["whatsapp_token"].isNullOrBlank()
     var showApproveDialog by remember { mutableStateOf(false) }
     var showBlockDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showWaPicker by remember { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(
@@ -216,13 +232,13 @@ private fun SantriDetailSheet(
                     StatusBadge(
                         text = Formatters.statusHutangLabel(santri.statusHutang),
                         containerColor = when (santri.statusHutang) {
-                            "diizinkan" -> EmeraldLightContainer
-                            "diblokir" -> DebtContainer
-                            else -> AmberContainer
+                            "diizinkan" -> EmeraldSoft
+                            "diblokir" -> DebtSoft
+                            else -> AmberSoft
                         },
                         contentColor = when (santri.statusHutang) {
-                            "diizinkan" -> EmeraldOnContainer
-                            "diblokir" -> DebtOnContainer
+                            "diizinkan" -> EmeraldDeep
+                            "diblokir" -> DebtRed
                             else -> AmberOnContainer
                         }
                     )
@@ -231,25 +247,58 @@ private fun SantriDetailSheet(
 
             item {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (santri.isDebt) DebtContainer else EmeraldLightContainer,
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = if (santri.isDebt) "Total Hutang Saat Ini" else "Saldo Deposit Tersedia",
+                            text = if (santri.isDebt) "Total Hutang" else "Saldo Tersedia",
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (santri.isDebt) DebtOnContainer else EmeraldOnContainer
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = Formatters.rupiahPlain(if (santri.isDebt) santri.currentDebt else santri.saldo),
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (santri.isDebt) DebtRed else EmeraldDark
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = if (santri.isDebt) DebtRed else EmeraldPrimary
                         )
+
+                        if (santri.statusHutang == "diizinkan" && santri.batasHutang > 0) {
+                            val progress = (santri.debtPercentage / 100f).coerceIn(0f, 1f)
+                            val barColor = if (santri.debtPercentage >= 80f) DebtRed else EmeraldPrimary
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Limit Hutang: ${Formatters.rupiahPlain(santri.batasHutang)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    "${santri.debtPercentage.toInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = barColor
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp)),
+                                color = barColor,
+                                trackColor = MaterialTheme.colorScheme.surface
+                            )
+                        }
+
                         Text(
-                            text = "Wali: ${santri.namaOrangTua} (${santri.noHpOrangTua}) • Batas Hutang: ${Formatters.rupiahPlain(santri.batasHutang)}",
+                            text = "Wali: ${santri.namaOrangTua} (${santri.noHpOrangTua})",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (santri.isDebt) DebtOnContainer else EmeraldOnContainer
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -262,15 +311,23 @@ private fun SantriDetailSheet(
                 ) {
                     Button(
                         onClick = onQuickPos,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Rounded.PointOfSale, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Transaksi")
+                        Text("Kasir")
                     }
                     if (santri.isDebt) {
                         FilledTonalButton(
-                            onClick = { viewModel.sendDebtWhatsApp(context, santri, useFonnteApi = false) },
+                            onClick = {
+                                if (isFonnteReady) {
+                                    showWaPicker = true
+                                } else {
+                                    viewModel.sendDebtWhatsApp(context, santri, useFonnteApi = false)
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -279,8 +336,11 @@ private fun SantriDetailSheet(
                         }
                     }
                     if (canManage) {
-                        IconButton(onClick = onEdit) {
+                        FilledTonalIconButton(onClick = onEdit) {
                             Icon(Icons.Rounded.Edit, contentDescription = "Edit Santri")
+                        }
+                        FilledTonalIconButton(onClick = { showDeleteConfirm = true }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus Santri", tint = DebtRed)
                         }
                     }
                 }
@@ -294,18 +354,33 @@ private fun SantriDetailSheet(
                     ) {
                         OutlinedButton(
                             onClick = { showApproveDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(if (santri.statusHutang == "diizinkan") "Ubah Limit Hutang" else "Setujui Hutang")
+                            Text(
+                                text = if (santri.statusHutang == "diizinkan") "Ubah Limit" else "Setujui",
+                                maxLines = 1
+                            )
                         }
                         if (santri.statusHutang != "diblokir") {
                             OutlinedButton(
                                 onClick = { showBlockDialog = true },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = DebtRed),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Blokir Hutang")
+                                Text("Blokir", maxLines = 1)
                             }
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.recalculateSantriSaldo(santri.id) },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Hitung Ulang", maxLines = 1)
                         }
                     }
                 }
@@ -314,13 +389,13 @@ private fun SantriDetailSheet(
             if (approvalHistory.isNotEmpty()) {
                 item {
                     Text(
-                        "Riwayat Approval (${approvalHistory.size})",
+                        "Riwayat Approval",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                 }
-                items(approvalHistory.take(5)) { h ->
+                items(approvalHistory.take(4)) { h ->
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -330,7 +405,7 @@ private fun SantriDetailSheet(
                                 style = MaterialTheme.typography.labelMedium
                             )
                             Text(
-                                "Limit: ${Formatters.rupiahPlain(h.batasHutangBefore)} -> ${Formatters.rupiahPlain(h.batasHutangAfter)} • ${h.keterangan ?: ""}",
+                                "Limit: ${Formatters.rupiahPlain(h.batasHutangBefore)} -> ${Formatters.rupiahPlain(h.batasHutangAfter)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -346,7 +421,7 @@ private fun SantriDetailSheet(
                 )
             }
 
-            items(transactions.take(25), key = { it.transaction.id }) { trx ->
+            items(transactions.take(20), key = { it.transaction.id }) { trx ->
                 TransactionItemRow(
                     item = trx,
                     onClick = { viewModel.openReceipt(trx) }
@@ -355,12 +430,32 @@ private fun SantriDetailSheet(
         }
     }
 
+    if (showWaPicker) {
+        AlertDialog(
+            onDismissRequest = { showWaPicker = false },
+            title = { Text("Kirim Pengingat Hutang") },
+            text = { Text("Pilih metode pengiriman ke ${santri.noHpOrangTua}:") },
+            confirmButton = {
+                Button(onClick = {
+                    showWaPicker = false
+                    viewModel.sendDebtWhatsApp(context, santri, useFonnteApi = true)
+                }) { Text("Kirim Otomatis (Fonnte)") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showWaPicker = false
+                    viewModel.sendDebtWhatsApp(context, santri, useFonnteApi = false)
+                }) { Text("Buka WhatsApp") }
+            }
+        )
+    }
+
     if (showApproveDialog) {
         var limitText by remember { mutableStateOf(santri.batasHutang.toInt().toString()) }
         var noteText by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showApproveDialog = false },
-            title = { Text("Persetujuan & Limit Hutang") },
+            title = { Text("Limit Hutang") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -394,7 +489,7 @@ private fun SantriDetailSheet(
         var reason by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showBlockDialog = false },
-            title = { Text("Blokir Izin Hutang") },
+            title = { Text("Blokir Hutang") },
             text = {
                 OutlinedTextField(
                     value = reason,
@@ -416,6 +511,27 @@ private fun SantriDetailSheet(
             }
         )
     }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Nonaktifkan Santri?") },
+            text = { Text("${santri.nama} akan dinonaktifkan dari daftar aktif.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        viewModel.deleteSantri(santri.id)
+                        onDeleted()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = DebtRed)
+                ) { Text("Ya, Nonaktifkan") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Batal") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -433,7 +549,7 @@ private fun SantriFormDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Tambah Santri Baru" else "Edit Data Santri") },
+        title = { Text(if (initial == null) "Tambah Santri" else "Edit Santri") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = nomorInduk, onValueChange = { nomorInduk = it }, label = { Text("Nomor Induk") }, singleLine = true)

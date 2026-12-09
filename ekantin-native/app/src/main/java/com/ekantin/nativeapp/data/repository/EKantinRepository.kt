@@ -1,12 +1,17 @@
 package com.ekantin.nativeapp.data.repository
 
+import android.app.Activity
 import android.content.Context
 import androidx.room.withTransaction
 import at.favre.lib.crypto.bcrypt.BCrypt
 import com.ekantin.nativeapp.data.local.*
+import com.ekantin.nativeapp.data.remote.CloudSyncStatus
+import com.ekantin.nativeapp.data.remote.FirestoreSyncManager
+import com.ekantin.nativeapp.data.remote.StaffInviteInfo
 import com.ekantin.nativeapp.util.Formatters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
@@ -23,7 +28,8 @@ data class CartItem(
 
 class EKantinRepository(
     private val context: Context,
-    private val db: EKantinDatabase
+    private val db: EKantinDatabase,
+    private val cloudSync: FirestoreSyncManager
 ) {
     private val userDao = db.userDao()
     private val settingDao = db.settingDao()
@@ -31,6 +37,23 @@ class EKantinRepository(
     private val productDao = db.productDao()
     private val transactionDao = db.transactionDao()
     private val approvalHistoryDao = db.approvalHistoryDao()
+
+    val cloudStatus: StateFlow<CloudSyncStatus> = cloudSync.status
+    val cloudStaffInvites: StateFlow<List<StaffInviteInfo>> = cloudSync.staffInvites
+
+    suspend fun signInWithGoogle(activity: Activity): Result<CloudSyncStatus> =
+        cloudSync.signInWithGoogle(activity)
+
+    fun signOutCloud() = cloudSync.signOutCloud()
+
+    suspend fun seedInitialDataToCloud(force: Boolean = false): Result<String> =
+        cloudSync.seedInitialDataToCloud(force)
+
+    suspend fun inviteStaffEmail(email: String, name: String, role: String): Result<Unit> =
+        cloudSync.inviteStaff(email, name, role)
+
+    suspend fun revokeStaffInvite(inviteId: String): Result<Unit> =
+        cloudSync.revokeStaffInvite(inviteId)
 
     fun observeUsers(): Flow<List<UserEntity>> = userDao.observeAll()
     fun observeSettings(): Flow<List<SettingEntity>> = settingDao.observeAll()
@@ -40,8 +63,14 @@ class EKantinRepository(
     fun observeActiveProducts(): Flow<List<ProductEntity>> = productDao.observeActive()
     fun observeRecentTransactions(limit: Int = 250): Flow<List<TransactionWithDetails>> =
         transactionDao.observeRecentWithDetails(limit)
-    fun observeAllTransactions(): Flow<List<TransactionWithDetails>> =
-        transactionDao.observeAllWithDetails()
+    fun observeTransactionsByDatePrefix(prefix: String): Flow<List<TransactionWithDetails>> =
+        transactionDao.observeByDatePrefixWithDetails(prefix)
+    fun observeAggregateByDatePrefix(prefix: String): Flow<PeriodSalesAggregate> =
+        transactionDao.observeAggregateByDatePrefix(prefix)
+    fun observeSalesTotalByDatePrefix(prefix: String): Flow<Double> =
+        transactionDao.observeSalesTotalByDatePrefix(prefix)
+    fun observeLatestTransactionDate(): Flow<String?> =
+        transactionDao.observeLatestTransactionDate()
     fun observeSantriTransactions(santriId: Long): Flow<List<TransactionWithDetails>> =
         transactionDao.observeBySantriWithDetails(santriId)
     fun observeTopProducts(datePrefix: String? = null, limit: Int = 10): Flow<List<TopProductStat>> =
@@ -57,7 +86,6 @@ class EKantinRepository(
 
             val verified = try {
                 if (user.password.startsWith("\$2")) {
-                    // Support Laravel $2y$ and $2a$ bcrypt hashes
                     BCrypt.verifyer().verify(rawPassword.toCharArray(), user.password).verified
                 } else {
                     user.password == rawPassword
@@ -75,6 +103,9 @@ class EKantinRepository(
     suspend fun createUser(name: String, email: String, password: String, role: String): Result<UserEntity> =
         withContext(Dispatchers.IO) {
             try {
+                if (password.length < 4) {
+                    return@withContext Result.failure(Exception("Password minimal 4 karakter"))
+                }
                 if (userDao.findByEmail(email.trim()) != null) {
                     return@withContext Result.failure(Exception("Email sudah terdaftar"))
                 }
@@ -95,12 +126,16 @@ class EKantinRepository(
             }
         }
 
-    suspend fun updateUserPassword(user: UserEntity, newPassword: String): Result<Unit> =
+    suspend fun updateUserPassword(user: UserEntity, newPassword: String): Result<UserEntity> =
         withContext(Dispatchers.IO) {
             try {
+                if (newPassword.length < 4) {
+                    return@withContext Result.failure(Exception("Password minimal 4 karakter"))
+                }
                 val hash = BCrypt.with(BCrypt.Version.VERSION_2Y).hashToString(10, newPassword.toCharArray())
-                userDao.update(user.copy(password = hash, updatedAt = Formatters.nowDbTimestamp()))
-                Result.success(Unit)
+                val updated = user.copy(password = hash, updatedAt = Formatters.nowDbTimestamp())
+                userDao.update(updated)
+                Result.success(updated)
             } catch (e: Exception) {
                 Result.failure(e)
             }
@@ -131,17 +166,29 @@ class EKantinRepository(
                     throw Exception("Santri tidak aktif")
                 }
 
+                // Aggregate qty per product_id in case same product appears multiple times
+                val requestedByProduct = mutableMapOf<Long, Int>()
                 var totalAmount = 0.0
                 for (item in items) {
                     if (item.quantity <= 0) throw Exception("Jumlah item harus > 0")
                     if (item.product != null) {
-                        val freshProduct = productDao.findById(item.product.id)
-                            ?: throw Exception("Produk ${item.namaProduk} tidak ditemukan")
-                        if (!freshProduct.isActive) {
-                            throw Exception("Produk ${freshProduct.namaProduk} tidak aktif")
-                        }
+                        requestedByProduct[item.product.id] =
+                            (requestedByProduct[item.product.id] ?: 0) + item.quantity
                     }
                     totalAmount += item.subtotal
+                }
+
+                for ((productId, neededQty) in requestedByProduct) {
+                    val freshProduct = productDao.findById(productId)
+                        ?: throw Exception("Produk tidak ditemukan")
+                    if (!freshProduct.isActive) {
+                        throw Exception("Produk ${freshProduct.namaProduk} tidak aktif")
+                    }
+                    if (freshProduct.stok < neededQty) {
+                        throw Exception(
+                            "Stok ${freshProduct.namaProduk} tidak cukup (tersisa ${freshProduct.stok}, diminta $neededQty)"
+                        )
+                    }
                 }
 
                 when (paymentMethod) {
@@ -155,7 +202,7 @@ class EKantinRepository(
                     }
                     "hutang" -> {
                         if (santri.statusHutang != "diizinkan") {
-                            throw Exception("Santri belum diizinkan berhutang (Status: ${Formatters.statusHutangLabel(santri.statusHutang)})")
+                            throw Exception("Santri belum diizinkan berhutang (${Formatters.statusHutangLabel(santri.statusHutang)})")
                         }
                         val hutangSekarang = if (santri.saldo < 0) abs(santri.saldo) else 0.0
                         val totalHutangBaru = hutangSekarang + totalAmount
@@ -205,7 +252,7 @@ class EKantinRepository(
                 val detailEntities = items.map { item ->
                     if (item.product != null) {
                         val freshProduct = productDao.findById(item.product.id)
-                        if (freshProduct != null && freshProduct.stok > 0) {
+                        if (freshProduct != null) {
                             val newStock = (freshProduct.stok - item.quantity).coerceAtLeast(0)
                             productDao.update(freshProduct.copy(stok = newStock, updatedAt = now))
                         }
@@ -227,6 +274,11 @@ class EKantinRepository(
 
             val fullTrx = transactionDao.findWithDetailsById(createdId)
                 ?: return@withContext Result.failure(Exception("Transaksi tersimpan namun gagal dimuat"))
+            val updatedSantri = santriDao.findById(santriId)
+            val kasirName = userDao.findById(kasirId)?.name ?: cloudStatus.value.displayName ?: "Kasir"
+            if (updatedSantri != null) {
+                cloudSync.pushPurchaseAtomic(updatedSantri, items, fullTrx.transaction, kasirName)
+            }
             Result.success(fullTrx)
         } catch (e: Exception) {
             Result.failure(e)
@@ -264,7 +316,13 @@ class EKantinRepository(
                     )
                 )
             }
-            Result.success(transactionDao.findWithDetailsById(trxId)!!)
+            val full = transactionDao.findWithDetailsById(trxId)!!
+            val updatedSantri = santriDao.findById(santriId)
+            val kasirName = userDao.findById(kasirId)?.name ?: cloudStatus.value.displayName ?: "Kasir"
+            if (updatedSantri != null) {
+                cloudSync.pushBalanceTransaction(updatedSantri, full.transaction, kasirName)
+            }
+            Result.success(full)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -302,7 +360,13 @@ class EKantinRepository(
                     )
                 )
             }
-            Result.success(transactionDao.findWithDetailsById(trxId)!!)
+            val full = transactionDao.findWithDetailsById(trxId)!!
+            val updatedSantri = santriDao.findById(santriId)
+            val kasirName = userDao.findById(kasirId)?.name ?: cloudStatus.value.displayName ?: "Kasir"
+            if (updatedSantri != null) {
+                cloudSync.pushBalanceTransaction(updatedSantri, full.transaction, kasirName)
+            }
+            Result.success(full)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -342,7 +406,89 @@ class EKantinRepository(
                     )
                 )
             }
-            Result.success(transactionDao.findWithDetailsById(trxId)!!)
+            val full = transactionDao.findWithDetailsById(trxId)!!
+            val updatedSantri = santriDao.findById(santriId)
+            val kasirName = userDao.findById(kasirId)?.name ?: cloudStatus.value.displayName ?: "Kasir"
+            if (updatedSantri != null) {
+                cloudSync.pushBalanceTransaction(updatedSantri, full.transaction, kasirName)
+            }
+            Result.success(full)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun voidTransaction(transactionId: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            var capturedFull: TransactionWithDetails? = null
+            var restoredSaldo: Double? = null
+            val restoredProducts = mutableListOf<ProductEntity>()
+
+            db.withTransaction {
+                val full = transactionDao.findWithDetailsById(transactionId)
+                    ?: throw Exception("Transaksi tidak ditemukan")
+                capturedFull = full
+                val now = Formatters.nowDbTimestamp()
+
+                for (detail in full.details) {
+                    val pid = detail.productId ?: continue
+                    val prod = productDao.findById(pid) ?: continue
+                    val updatedProd = prod.copy(stok = prod.stok + detail.quantity, updatedAt = now)
+                    productDao.update(updatedProd)
+                    restoredProducts += updatedProd
+                }
+
+                val santri = santriDao.findById(full.transaction.santriId)
+                if (santri != null) {
+                    val delta = when (full.transaction.transactionType) {
+                        "deposit_masuk", "pembayaran_hutang" -> -abs(full.transaction.totalAmount)
+                        "pembelian_deposit", "pembelian_hutang", "penarikan_saldo" -> abs(full.transaction.totalAmount)
+                        else -> 0.0
+                    }
+                    if (delta != 0.0) {
+                        val newSaldo = santri.saldo + delta
+                        santriDao.update(santri.copy(saldo = newSaldo, updatedAt = now))
+                        restoredSaldo = newSaldo
+                    }
+                }
+
+                transactionDao.deleteDetailsByTransactionId(transactionId)
+                transactionDao.deleteTransactionById(transactionId)
+            }
+            capturedFull?.let {
+                cloudSync.pushVoidTransaction(it, restoredSaldo, restoredProducts)
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun recalculateSantriSaldo(santriId: Long): Result<Double> = withContext(Dispatchers.IO) {
+        try {
+            val finalSaldo = db.withTransaction {
+                val santri = santriDao.findById(santriId) ?: throw Exception("Santri tidak ditemukan")
+                val list = transactionDao.getChronologicalBySantri(santriId)
+                var current = 0.0
+                for (trx in list) {
+                    val before = current
+                    current = when {
+                        trx.keterangan == "Saldo Awal Santri" -> trx.totalAmount
+                        trx.transactionType in setOf("deposit_masuk", "pembayaran_hutang") -> current + abs(trx.totalAmount)
+                        trx.transactionType == "pembelian_cash" -> current
+                        else -> current - abs(trx.totalAmount)
+                    }
+                    if (trx.saldoSebelum != before || trx.saldoSesudah != current) {
+                        transactionDao.updateSaldoSnapshot(trx.id, before, current)
+                    }
+                }
+                santriDao.update(santri.copy(saldo = current, updatedAt = Formatters.nowDbTimestamp()))
+                current
+            }
+            santriDao.findById(santriId)?.let { updated ->
+                cloudSync.pushSantri(updated, isNew = false)
+            }
+            Result.success(finalSaldo)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -351,13 +497,40 @@ class EKantinRepository(
     suspend fun saveSantri(santri: SantriEntity): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val now = Formatters.nowDbTimestamp()
-            if (santri.id == 0L) {
-                if (santriDao.findByNomorInduk(santri.nomorInduk.trim()) != null) {
-                    return@withContext Result.failure(Exception("Nomor Induk ${santri.nomorInduk} sudah terdaftar"))
-                }
-                santriDao.insert(santri.copy(createdAt = now, updatedAt = now))
+            val trimmedNomorInduk = santri.nomorInduk.trim()
+            val existing = santriDao.findByNomorInduk(trimmedNomorInduk)
+            if (existing != null && existing.id != santri.id) {
+                return@withContext Result.failure(Exception("Nomor Induk $trimmedNomorInduk sudah dipakai santri lain"))
+            }
+            val isNew = santri.id == 0L
+            val savedEntity = if (isNew) {
+                val uniqueLocalId = 1_000_000L + (System.currentTimeMillis() % 1_000_000_000L) * 100L + (0..99).random()
+                val toInsert = santri.copy(
+                    id = uniqueLocalId,
+                    nomorInduk = trimmedNomorInduk,
+                    createdAt = now,
+                    updatedAt = now
+                )
+                santriDao.insert(toInsert)
+                toInsert
             } else {
-                santriDao.update(santri.copy(updatedAt = now))
+                val toUpdate = santri.copy(nomorInduk = trimmedNomorInduk, updatedAt = now)
+                santriDao.update(toUpdate)
+                toUpdate
+            }
+            cloudSync.pushSantri(savedEntity, isNew = isNew)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun softDeleteSantri(santriId: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val now = Formatters.nowDbTimestamp()
+            santriDao.softDelete(santriId, now)
+            santriDao.findById(santriId)?.let { updated ->
+                cloudSync.pushSantri(updated, isNew = false)
             }
             Result.success(Unit)
         } catch (e: Exception) {
@@ -372,34 +545,40 @@ class EKantinRepository(
         keterangan: String?
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
+            var updatedSantri: SantriEntity? = null
+            var createdHist: SantriApprovalHistoryEntity? = null
             db.withTransaction {
                 val santri = santriDao.findById(santriId) ?: throw Exception("Santri tidak ditemukan")
                 val now = Formatters.nowDbTimestamp()
                 val statusBefore = santri.statusHutang
                 val limitBefore = santri.batasHutang
-                santriDao.update(
-                    santri.copy(
-                        statusHutang = "diizinkan",
-                        batasHutang = batasHutang,
-                        approvedBy = approverId,
-                        approvedAt = now,
-                        updatedAt = now
-                    )
+                val nextSantri = santri.copy(
+                    statusHutang = "diizinkan",
+                    batasHutang = batasHutang,
+                    approvedBy = approverId,
+                    approvedAt = now,
+                    updatedAt = now
                 )
-                approvalHistoryDao.insert(
-                    SantriApprovalHistoryEntity(
-                        santriId = santri.id,
-                        actionType = if (statusBefore == "diizinkan") "limit_changed" else "approved",
-                        statusBefore = statusBefore,
-                        statusAfter = "diizinkan",
-                        batasHutangBefore = limitBefore,
-                        batasHutangAfter = batasHutang,
-                        approvedBy = approverId,
-                        keterangan = keterangan?.takeIf { it.isNotBlank() } ?: "Disetujui untuk berhutang",
-                        createdAt = now,
-                        updatedAt = now
-                    )
+                santriDao.update(nextSantri)
+                updatedSantri = nextSantri
+                val hist = SantriApprovalHistoryEntity(
+                    santriId = santri.id,
+                    actionType = if (statusBefore == "diizinkan") "limit_changed" else "approved",
+                    statusBefore = statusBefore,
+                    statusAfter = "diizinkan",
+                    batasHutangBefore = limitBefore,
+                    batasHutangAfter = batasHutang,
+                    approvedBy = approverId,
+                    keterangan = keterangan?.takeIf { it.isNotBlank() } ?: "Disetujui untuk berhutang",
+                    createdAt = now,
+                    updatedAt = now
                 )
+                approvalHistoryDao.insert(hist)
+                createdHist = hist
+            }
+            updatedSantri?.let { s ->
+                cloudSync.pushSantri(s, isNew = false)
+                createdHist?.let { h -> cloudSync.pushApprovalHistory(s, h) }
             }
             Result.success(Unit)
         } catch (e: Exception) {
@@ -413,32 +592,38 @@ class EKantinRepository(
         keterangan: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
+            var updatedSantri: SantriEntity? = null
+            var createdHist: SantriApprovalHistoryEntity? = null
             db.withTransaction {
                 val santri = santriDao.findById(santriId) ?: throw Exception("Santri tidak ditemukan")
                 val now = Formatters.nowDbTimestamp()
                 val statusBefore = santri.statusHutang
-                santriDao.update(
-                    santri.copy(
-                        statusHutang = "diblokir",
-                        approvedBy = approverId,
-                        approvedAt = now,
-                        updatedAt = now
-                    )
+                val nextSantri = santri.copy(
+                    statusHutang = "diblokir",
+                    approvedBy = approverId,
+                    approvedAt = now,
+                    updatedAt = now
                 )
-                approvalHistoryDao.insert(
-                    SantriApprovalHistoryEntity(
-                        santriId = santri.id,
-                        actionType = "blocked",
-                        statusBefore = statusBefore,
-                        statusAfter = "diblokir",
-                        batasHutangBefore = santri.batasHutang,
-                        batasHutangAfter = santri.batasHutang,
-                        approvedBy = approverId,
-                        keterangan = keterangan.ifBlank { "Diblokir dari berhutang" },
-                        createdAt = now,
-                        updatedAt = now
-                    )
+                santriDao.update(nextSantri)
+                updatedSantri = nextSantri
+                val hist = SantriApprovalHistoryEntity(
+                    santriId = santri.id,
+                    actionType = "blocked",
+                    statusBefore = statusBefore,
+                    statusAfter = "diblokir",
+                    batasHutangBefore = santri.batasHutang,
+                    batasHutangAfter = santri.batasHutang,
+                    approvedBy = approverId,
+                    keterangan = keterangan.ifBlank { "Diblokir dari berhutang" },
+                    createdAt = now,
+                    updatedAt = now
                 )
+                approvalHistoryDao.insert(hist)
+                createdHist = hist
+            }
+            updatedSantri?.let { s ->
+                cloudSync.pushSantri(s, isNew = false)
+                createdHist?.let { h -> cloudSync.pushApprovalHistory(s, h) }
             }
             Result.success(Unit)
         } catch (e: Exception) {
@@ -449,11 +634,28 @@ class EKantinRepository(
     suspend fun saveProduct(product: ProductEntity): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val now = Formatters.nowDbTimestamp()
-            if (product.id == 0L) {
-                productDao.insert(product.copy(createdAt = now, updatedAt = now))
+            val isNew = product.id == 0L
+            val saved = if (isNew) {
+                val uniqueLocalId = 1_000_000L + (System.currentTimeMillis() % 1_000_000_000L) * 100L + (0..99).random()
+                val toInsert = product.copy(id = uniqueLocalId, createdAt = now, updatedAt = now)
+                productDao.insert(toInsert)
+                toInsert
             } else {
-                productDao.update(product.copy(updatedAt = now))
+                val toUpdate = product.copy(updatedAt = now)
+                productDao.update(toUpdate)
+                toUpdate
             }
+            cloudSync.pushProduct(saved, isNew = isNew)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteProduct(productId: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            productDao.deleteById(productId)
+            cloudSync.pushDeleteProduct(productId)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -464,7 +666,9 @@ class EKantinRepository(
         withContext(Dispatchers.IO) {
             try {
                 val newStock = (product.stok + delta).coerceAtLeast(0)
-                productDao.update(product.copy(stok = newStock, updatedAt = Formatters.nowDbTimestamp()))
+                val updated = product.copy(stok = newStock, updatedAt = Formatters.nowDbTimestamp())
+                productDao.update(updated)
+                cloudSync.pushProduct(updated, isNew = false)
                 Result.success(Unit)
             } catch (e: Exception) {
                 Result.failure(e)
@@ -479,6 +683,7 @@ class EKantinRepository(
                 if (updated == 0) {
                     settingDao.upsert(SettingEntity(key = key, value = value, createdAt = now, updatedAt = now))
                 }
+                cloudSync.pushSetting(key, value ?: "")
                 Result.success(Unit)
             } catch (e: Exception) {
                 Result.failure(e)
@@ -502,6 +707,7 @@ class EKantinRepository(
                 writableDb.endTransaction()
             }
             EKantinDatabase.seedDatabaseFromAsset(context.applicationContext, writableDb)
+            db.invalidationTracker.refreshVersionsAsync()
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -529,7 +735,7 @@ class EKantinRepository(
                 val cursor = readableDb.query("SELECT * FROM $table")
                 cursor.use { c ->
                     val colCount = c.columnCount
-                    val colNames = (0 until colCount).joinToString(", ") { c.getColumnName(it) }
+                    val colNames = (0 until colCount).joinToString(", ") { "`${c.getColumnName(it)}`" }
                     while (c.moveToNext()) {
                         val vals = (0 until colCount).joinToString(", ") { idx ->
                             if (c.isNull(idx)) "NULL"

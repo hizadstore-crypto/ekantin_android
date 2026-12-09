@@ -1,0 +1,414 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL HELPERS ====================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'supersayya93@gmail.com';
+    }
+
+    function staffPath(uid) {
+      return /databases/$(database)/documents/staff/$(uid);
+    }
+
+    function hasActiveStaffDoc() {
+      return isVerified() &&
+        exists(staffPath(request.auth.uid)) &&
+        get(staffPath(request.auth.uid)).data.active == true;
+    }
+
+    function staffRole() {
+      return get(staffPath(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (hasActiveStaffDoc() && staffRole() == 'admin');
+    }
+
+    function isPengurusOrAdmin() {
+      return isAdmin() || (hasActiveStaffDoc() && staffRole() == 'pengurus');
+    }
+
+    function isActiveStaff() {
+      return isBootstrappedAdmin() || hasActiveStaffDoc();
+    }
+
+    function isValidEmail(val) {
+      return val is string && val.size() >= 3 && val.size() <= 160 && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    // ==================== ENTITY VALIDATION BLUEPRINTS ====================
+    function isValidStaffMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'role', 'active', 'inviteId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'name', 'role', 'active', 'inviteId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidEmail(data.email) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.role in ['admin', 'pengurus', 'kasir'] &&
+        data.active is bool &&
+        isValidId(data.inviteId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStaffInvite(data) {
+      return data.keys().hasAll(['email', 'name', 'role', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['email', 'name', 'role', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidEmail(data.email) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.role in ['admin', 'pengurus', 'kasir'] &&
+        data.active is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppSetting(data) {
+      return data.keys().hasAll(['key', 'value', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['key', 'value', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.key is string && data.key.size() >= 1 && data.key.size() <= 80 && data.key.matches('^[a-z0-9_]+$') &&
+        data.value is string && data.value.size() <= 500 &&
+        isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminSecret(data) {
+      return data.keys().hasAll(['whatsappToken', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['whatsappToken', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.whatsappToken is string && data.whatsappToken.size() <= 300 &&
+        isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncMetadata(data) {
+      return data.keys().hasAll(['seededBy', 'santriCount', 'productCount', 'transactionCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['seededBy', 'santriCount', 'productCount', 'transactionCount', 'createdAt', 'updatedAt']) &&
+        isValidId(data.seededBy) &&
+        data.santriCount is int && data.santriCount >= 0 &&
+        data.productCount is int && data.productCount >= 0 &&
+        data.transactionCount is int && data.transactionCount >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSantri(data) {
+      return data.keys().hasAll([
+          'localId', 'nomorInduk', 'nama', 'kelasKamar', 'namaOrangTua', 'noHpOrangTua',
+          'saldo', 'statusHutang', 'batasHutang', 'isActive', 'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'localId', 'nomorInduk', 'nama', 'kelasKamar', 'namaOrangTua', 'noHpOrangTua',
+          'saldo', 'statusHutang', 'batasHutang', 'isActive', 'deletedAt', 'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.localId is int && data.localId >= 0 &&
+        data.nomorInduk is string && data.nomorInduk.size() >= 1 && data.nomorInduk.size() <= 40 &&
+        data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 120 &&
+        data.kelasKamar is string && data.kelasKamar.size() >= 1 && data.kelasKamar.size() <= 80 &&
+        data.namaOrangTua is string && data.namaOrangTua.size() <= 120 &&
+        data.noHpOrangTua is string && data.noHpOrangTua.size() <= 30 &&
+        (data.saldo is int || data.saldo is float) &&
+        data.statusHutang in ['diizinkan', 'belum_diizinkan', 'diblokir'] &&
+        (data.batasHutang is int || data.batasHutang is float) && data.batasHutang >= 0 &&
+        data.isActive is bool &&
+        (!('deletedAt' in data) || (data.deletedAt is string && data.deletedAt.size() <= 40)) &&
+        isValidId(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'localId', 'kodeProduk', 'namaProduk', 'harga', 'stok', 'isActive', 'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'localId', 'kodeProduk', 'namaProduk', 'harga', 'stok', 'kategori', 'isActive', 'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.localId is int && data.localId >= 0 &&
+        data.kodeProduk is string && data.kodeProduk.size() >= 1 && data.kodeProduk.size() <= 60 &&
+        data.namaProduk is string && data.namaProduk.size() >= 1 && data.namaProduk.size() <= 160 &&
+        (data.harga is int || data.harga is float) && data.harga > 0 &&
+        data.stok is int && data.stok >= 0 &&
+        (!('kategori' in data) || (data.kategori is string && data.kategori.size() <= 80)) &&
+        data.isActive is bool &&
+        isValidId(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'localId', 'transactionCode', 'santriDocId', 'santriLocalId', 'santriNama',
+          'kasirUid', 'kasirName', 'kasirLocalId', 'transactionType', 'totalAmount',
+          'paymentMethod', 'saldoSebelum', 'saldoSesudah', 'transactionDate', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'localId', 'transactionCode', 'santriDocId', 'santriLocalId', 'santriNama',
+          'kasirUid', 'kasirName', 'kasirLocalId', 'transactionType', 'totalAmount',
+          'paymentMethod', 'saldoSebelum', 'saldoSesudah', 'keterangan', 'transactionDate',
+          'summaryText', 'createdAt', 'updatedAt'
+        ]) &&
+        data.localId is int && data.localId >= 0 &&
+        isValidId(data.transactionCode) && data.transactionCode.size() <= 60 &&
+        isValidId(data.santriDocId) &&
+        data.santriLocalId is int && data.santriLocalId >= 0 &&
+        data.santriNama is string && data.santriNama.size() >= 1 && data.santriNama.size() <= 120 &&
+        isValidId(data.kasirUid) &&
+        data.kasirName is string && data.kasirName.size() >= 1 && data.kasirName.size() <= 120 &&
+        data.kasirLocalId is int && data.kasirLocalId >= 0 &&
+        data.transactionType in [
+          'pembelian_cash', 'pembelian_deposit', 'pembelian_hutang',
+          'deposit_masuk', 'pembayaran_hutang', 'penarikan_saldo'
+        ] &&
+        (data.totalAmount is int || data.totalAmount is float) && data.totalAmount > 0 &&
+        data.paymentMethod in ['cash', 'deposit', 'hutang'] &&
+        (data.saldoSebelum is int || data.saldoSebelum is float) &&
+        (data.saldoSesudah is int || data.saldoSesudah is float) &&
+        (!('keterangan' in data) || (data.keterangan is string && data.keterangan.size() <= 300)) &&
+        data.transactionDate is string && data.transactionDate.size() >= 10 && data.transactionDate.size() <= 32 &&
+        (!('summaryText' in data) || (data.summaryText is string && data.summaryText.size() <= 300)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransactionDetail(data) {
+      return data.keys().hasAll(['namaProduk', 'harga', 'quantity', 'subtotal', 'createdAt']) &&
+        data.keys().hasOnly(['productDocId', 'productLocalId', 'namaProduk', 'harga', 'quantity', 'subtotal', 'createdAt']) &&
+        (!('productDocId' in data) || isValidId(data.productDocId)) &&
+        (!('productLocalId' in data) || (data.productLocalId is int && data.productLocalId >= 0)) &&
+        data.namaProduk is string && data.namaProduk.size() >= 1 && data.namaProduk.size() <= 160 &&
+        (data.harga is int || data.harga is float) && data.harga > 0 &&
+        data.quantity is int && data.quantity > 0 &&
+        (data.subtotal is int || data.subtotal is float) && data.subtotal > 0 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidApprovalHistory(data) {
+      return data.keys().hasAll([
+          'santriDocId', 'santriLocalId', 'actionType', 'statusBefore', 'statusAfter',
+          'batasHutangBefore', 'batasHutangAfter', 'approvedByUid', 'keterangan', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'santriDocId', 'santriLocalId', 'actionType', 'statusBefore', 'statusAfter',
+          'batasHutangBefore', 'batasHutangAfter', 'approvedByUid', 'keterangan', 'createdAt'
+        ]) &&
+        isValidId(data.santriDocId) &&
+        data.santriLocalId is int && data.santriLocalId >= 0 &&
+        data.actionType in ['approved', 'limit_changed', 'blocked'] &&
+        data.statusBefore in ['diizinkan', 'belum_diizinkan', 'diblokir'] &&
+        data.statusAfter in ['diizinkan', 'belum_diizinkan', 'diblokir'] &&
+        (data.batasHutangBefore is int || data.batasHutangBefore is float) && data.batasHutangBefore >= 0 &&
+        (data.batasHutangAfter is int || data.batasHutangAfter is float) && data.batasHutangAfter >= 0 &&
+        isValidId(data.approvedByUid) &&
+        data.keterangan is string && data.keterangan.size() <= 300 &&
+        data.createdAt is timestamp;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    match /test/{docId} {
+      allow get: if isVerified() && isValidId(docId);
+      allow list, write: if false;
+    }
+
+    match /staff/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(uid) && isValidStaffMember(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isOwner(uid) &&
+            incoming().email == request.auth.token.email &&
+            incoming().active == true &&
+            exists(/databases/$(database)/documents/staff_invites/$(incoming().inviteId)) &&
+            get(/databases/$(database)/documents/staff_invites/$(incoming().inviteId)).data.active == true &&
+            get(/databases/$(database)/documents/staff_invites/$(incoming().inviteId)).data.email == request.auth.token.email &&
+            get(/databases/$(database)/documents/staff_invites/$(incoming().inviteId)).data.role == incoming().role
+          )
+        );
+      allow update: if isAdmin() && isValidId(uid) && isValidStaffMember(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'active', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /staff_invites/{inviteId} {
+      allow get: if isValidId(inviteId) && (isAdmin() || (isVerified() && existing().email == request.auth.token.email));
+      allow list: if isAdmin() || (isVerified() && resource.data.email == request.auth.token.email);
+      allow create: if isAdmin() && isValidId(inviteId) && isValidStaffInvite(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(inviteId) && isValidStaffInvite(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'active', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(inviteId);
+    }
+
+    match /settings/{settingKey} {
+      allow get: if isActiveStaff() && isValidId(settingKey);
+      allow list: if isActiveStaff() && resource.data.key is string;
+      allow create: if isAdmin() && isValidId(settingKey) && isValidAppSetting(incoming()) &&
+        incoming().key == settingKey &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(settingKey) && isValidAppSetting(incoming()) &&
+        incoming().key == existing().key &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['value', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /admin_secrets/{secretId} {
+      allow get: if isAdmin() && isValidId(secretId);
+      allow list: if isAdmin() && resource.data.updatedBy is string;
+      allow create: if isAdmin() && isValidId(secretId) && isValidAdminSecret(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(secretId) && isValidAdminSecret(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['whatsappToken', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /metadata/{metaId} {
+      allow get: if isActiveStaff() && isValidId(metaId);
+      allow list: if isAdmin() && resource.data.seededBy is string;
+      allow create: if isAdmin() && isValidId(metaId) && isValidSyncMetadata(incoming()) &&
+        incoming().seededBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(metaId) && isValidSyncMetadata(incoming()) &&
+        incoming().seededBy == request.auth.uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['santriCount', 'productCount', 'transactionCount', 'seededBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /santri/{santriId} {
+      allow get: if isActiveStaff() && isValidId(santriId);
+      allow list: if isActiveStaff() && resource.data.isActive is bool;
+      allow create: if isPengurusOrAdmin() && isValidId(santriId) && isValidSantri(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isActiveStaff() && isValidId(santriId) && isValidSantri(incoming()) &&
+        incoming().localId == existing().localId &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isPengurusOrAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nomorInduk', 'nama', 'kelasKamar', 'namaOrangTua', 'noHpOrangTua',
+            'saldo', 'statusHutang', 'batasHutang', 'isActive', 'deletedAt', 'updatedByUid', 'updatedAt'
+          ])) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['saldo', 'updatedByUid', 'updatedAt'])
+        );
+      allow delete: if false;
+    }
+
+    match /products/{productId} {
+      allow get: if isActiveStaff() && isValidId(productId);
+      allow list: if isActiveStaff() && resource.data.isActive is bool;
+      allow create: if isPengurusOrAdmin() && isValidId(productId) && isValidProduct(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isActiveStaff() && isValidId(productId) && isValidProduct(incoming()) &&
+        incoming().localId == existing().localId &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isPengurusOrAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'kodeProduk', 'namaProduk', 'harga', 'stok', 'kategori', 'isActive', 'updatedByUid', 'updatedAt'
+          ])) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['stok', 'updatedByUid', 'updatedAt'])
+        );
+      allow delete: if isPengurusOrAdmin() && isValidId(productId);
+    }
+
+    match /transactions/{trxId} {
+      allow get: if isActiveStaff() && isValidId(trxId);
+      allow list: if isActiveStaff() && resource.data.transactionDate is string;
+      allow create: if isActiveStaff() && isValidId(trxId) && isValidTransaction(incoming()) &&
+        incoming().kasirUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/santri/$(incoming().santriDocId));
+      allow update: if isPengurusOrAdmin() && isValidId(trxId) && isValidTransaction(incoming()) &&
+        incoming().localId == existing().localId &&
+        incoming().transactionCode == existing().transactionCode &&
+        incoming().santriDocId == existing().santriDocId &&
+        incoming().kasirUid == existing().kasirUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['saldoSebelum', 'saldoSesudah', 'updatedAt']);
+      allow delete: if isPengurusOrAdmin() && isValidId(trxId);
+
+      match /details/{detailId} {
+        allow get: if isActiveStaff() && isValidId(trxId) && isValidId(detailId);
+        allow list: if isActiveStaff() && isValidId(trxId) && resource.data.quantity is int;
+        allow create: if isActiveStaff() && isValidId(trxId) && isValidId(detailId) &&
+          isValidTransactionDetail(incoming()) &&
+          incoming().createdAt == request.time &&
+          (exists(/databases/$(database)/documents/transactions/$(trxId)) ||
+           existsAfter(/databases/$(database)/documents/transactions/$(trxId)));
+        allow update: if false;
+        allow delete: if isPengurusOrAdmin() && isValidId(trxId) && isValidId(detailId);
+      }
+    }
+
+    match /approval_history/{historyId} {
+      allow get: if isPengurusOrAdmin() && isValidId(historyId);
+      allow list: if isPengurusOrAdmin() && resource.data.santriDocId is string;
+      allow create: if isPengurusOrAdmin() && isValidId(historyId) &&
+        isValidApprovalHistory(incoming()) &&
+        incoming().approvedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/santri/$(incoming().santriDocId));
+      allow update, delete: if false;
+    }
+  }
+}

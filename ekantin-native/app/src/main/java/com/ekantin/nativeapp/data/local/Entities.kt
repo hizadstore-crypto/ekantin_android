@@ -191,3 +191,15 @@ data class TopProductStat(
     val totalQty: Int,
     val totalSales: Double
 )
+
+data class PeriodSalesAggregate(
+    val cashSales: Double,
+    val depositSales: Double,
+    val debtSales: Double,
+    val depositIn: Double,
+    val debtPaid: Double,
+    val withdrawal: Double,
+    val trxCount: Int
+) {
+    val salesTotal: Double get() = cashSales + depositSales + debtSales
+}

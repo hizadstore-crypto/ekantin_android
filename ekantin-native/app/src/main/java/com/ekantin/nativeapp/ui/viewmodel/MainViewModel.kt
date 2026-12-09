@@ -1,13 +1,17 @@
 package com.ekantin.nativeapp.ui.viewmodel
 
+import android.app.Activity
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.ekantin.nativeapp.data.local.*
+import com.ekantin.nativeapp.data.remote.CloudSyncStatus
+import com.ekantin.nativeapp.data.remote.StaffInviteInfo
 import com.ekantin.nativeapp.data.repository.CartItem
 import com.ekantin.nativeapp.data.repository.EKantinRepository
 import com.ekantin.nativeapp.util.Formatters
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -31,6 +35,7 @@ data class FinancialSummary(
     val totalHistoricalTransactions: Int = 0
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(
     private val repository: EKantinRepository
 ) : ViewModel() {
@@ -47,6 +52,9 @@ class MainViewModel(
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
+    val cloudStatus: StateFlow<CloudSyncStatus> = repository.cloudStatus
+    val cloudStaffInvites: StateFlow<List<StaffInviteInfo>> = repository.cloudStaffInvites
+
     // POS State
     private val _selectedSantriId = MutableStateFlow<Long?>(null)
     private val _cartItems = MutableStateFlow<List<CartItem>>(emptyList())
@@ -55,8 +63,29 @@ class MainViewModel(
     private val _paymentMethod = MutableStateFlow("deposit")
     val paymentMethod: StateFlow<String> = _paymentMethod.asStateFlow()
 
+    private val _posTab = MutableStateFlow(0)
+    val posTab: StateFlow<Int> = _posTab.asStateFlow()
+
     private val _lastReceipt = MutableStateFlow<TransactionWithDetails?>(null)
     val lastReceipt: StateFlow<TransactionWithDetails?> = _lastReceipt.asStateFlow()
+
+    // Reports period filter state
+    private val _isMonthlyReport = MutableStateFlow(false)
+    val isMonthlyReport: StateFlow<Boolean> = _isMonthlyReport.asStateFlow()
+
+    private val _reportDatePrefix = MutableStateFlow(Formatters.todayDbPrefix())
+    val reportDatePrefix: StateFlow<String> = _reportDatePrefix.asStateFlow()
+
+    private val _reportMonthPrefix = MutableStateFlow(Formatters.currentMonthPrefix())
+    val reportMonthPrefix: StateFlow<String> = _reportMonthPrefix.asStateFlow()
+
+    val activeReportPrefix: StateFlow<String> = combine(
+        _isMonthlyReport,
+        _reportDatePrefix,
+        _reportMonthPrefix
+    ) { monthly, dayPrefix, monthPrefix ->
+        if (monthly) monthPrefix else dayPrefix
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Formatters.todayDbPrefix())
 
     val users: StateFlow<List<UserEntity>> = repository.observeUsers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -75,52 +104,48 @@ class MainViewModel(
     val products: StateFlow<List<ProductEntity>> = repository.observeProducts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val recentTransactions: StateFlow<List<TransactionWithDetails>> = repository.observeRecentTransactions(250)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val allTransactions: StateFlow<List<TransactionWithDetails>> = repository.observeAllTransactions()
+    val recentTransactions: StateFlow<List<TransactionWithDetails>> = repository.observeRecentTransactions(200)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val totalTransactionCount: StateFlow<Int> = repository.observeTotalTransactionCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    val topProductsOverall: StateFlow<List<TopProductStat>> = repository.observeTopProducts(null, 10)
+    val latestTransactionDate: StateFlow<String?> = repository.observeLatestTransactionDate()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val reportAggregate: StateFlow<PeriodSalesAggregate> = activeReportPrefix
+        .flatMapLatest { prefix -> repository.observeAggregateByDatePrefix(prefix) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            PeriodSalesAggregate(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0)
+        )
+
+    val reportTopProducts: StateFlow<List<TopProductStat>> = activeReportPrefix
+        .flatMapLatest { prefix -> repository.observeTopProducts(prefix, 10) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val reportTransactions: StateFlow<List<TransactionWithDetails>> = activeReportPrefix
+        .flatMapLatest { prefix -> repository.observeTransactionsByDatePrefix(prefix) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val todayAggregate: Flow<PeriodSalesAggregate> =
+        repository.observeAggregateByDatePrefix(Formatters.todayDbPrefix())
+
+    private val currentMonthSalesTotal: Flow<Double> =
+        repository.observeSalesTotalByDatePrefix(Formatters.currentMonthPrefix())
 
     val financialSummary: StateFlow<FinancialSummary> = combine(
         santriList,
-        allTransactions,
+        todayAggregate,
+        currentMonthSalesTotal,
         totalTransactionCount
-    ) { santris, trxs, totalCount ->
-        val todayPrefix = Formatters.todayDbPrefix()
-        val monthPrefix = Formatters.currentMonthPrefix()
-
+    ) { santris, todayAgg, monthSales, totalCount ->
         val activeSantri = santris.filter { it.isActive }
         val totalDep = santris.filter { it.saldo > 0 }.sumOf { it.saldo }
         val totalDebt = santris.filter { it.saldo < 0 }.sumOf { abs(it.saldo) }
         val debtCount = santris.count { it.saldo < 0 }
         val pendingApproval = activeSantri.count { it.statusHutang == "belum_diizinkan" }
-
-        val todayTrxs = trxs.filter { it.transaction.transactionDate.startsWith(todayPrefix) }
-        val salesTypes = setOf("pembelian_cash", "pembelian_deposit", "pembelian_hutang")
-
-        val todayCash = todayTrxs.filter { it.transaction.transactionType == "pembelian_cash" }
-            .sumOf { it.transaction.totalAmount }
-        val todayDep = todayTrxs.filter { it.transaction.transactionType == "pembelian_deposit" }
-            .sumOf { it.transaction.totalAmount }
-        val todayDebt = todayTrxs.filter { it.transaction.transactionType == "pembelian_hutang" }
-            .sumOf { it.transaction.totalAmount }
-        val todayDepIn = todayTrxs.filter { it.transaction.transactionType == "deposit_masuk" }
-            .sumOf { it.transaction.totalAmount }
-        val todayDebtPaid = todayTrxs.filter { it.transaction.transactionType == "pembayaran_hutang" }
-            .sumOf { it.transaction.totalAmount }
-        val todayWithdrawn = todayTrxs.filter { it.transaction.transactionType == "penarikan_saldo" }
-            .sumOf { it.transaction.totalAmount }
-
-        val monthSales = trxs.filter {
-            it.transaction.transactionDate.startsWith(monthPrefix) &&
-                it.transaction.transactionType in salesTypes
-        }.sumOf { it.transaction.totalAmount }
 
         FinancialSummary(
             totalDepositSantri = totalDep,
@@ -129,14 +154,14 @@ class MainViewModel(
             santriAktifCount = activeSantri.size,
             santriBerhutangCount = debtCount,
             pendingApprovalCount = pendingApproval,
-            todaySalesTotal = todayCash + todayDep + todayDebt,
-            todayCashSales = todayCash,
-            todayDepositSales = todayDep,
-            todayDebtSales = todayDebt,
-            todayDepositIn = todayDepIn,
-            todayDebtPaid = todayDebtPaid,
-            todayWithdrawal = todayWithdrawn,
-            todayTrxCount = todayTrxs.size,
+            todaySalesTotal = todayAgg.salesTotal,
+            todayCashSales = todayAgg.cashSales,
+            todayDepositSales = todayAgg.depositSales,
+            todayDebtSales = todayAgg.debtSales,
+            todayDepositIn = todayAgg.depositIn,
+            todayDebtPaid = todayAgg.debtPaid,
+            todayWithdrawal = todayAgg.withdrawal,
+            todayTrxCount = todayAgg.trxCount,
             monthSalesTotal = monthSales,
             totalHistoricalTransactions = totalCount
         )
@@ -158,6 +183,26 @@ class MainViewModel(
         _lastReceipt.value = trx
     }
 
+    fun setReportMonthly(monthly: Boolean) {
+        _isMonthlyReport.value = monthly
+    }
+
+    fun shiftReportPeriod(delta: Long) {
+        if (_isMonthlyReport.value) {
+            _reportMonthPrefix.value = Formatters.shiftMonthPrefix(_reportMonthPrefix.value, delta)
+        } else {
+            _reportDatePrefix.value = Formatters.shiftDatePrefix(_reportDatePrefix.value, delta)
+        }
+    }
+
+    fun jumpReportToLatestDate() {
+        val latest = latestTransactionDate.value
+        if (!latest.isNullOrBlank() && latest.length >= 10) {
+            _reportDatePrefix.value = latest.take(10)
+            _reportMonthPrefix.value = latest.take(7)
+        }
+    }
+
     fun login(email: String, password: String) {
         viewModelScope.launch {
             _isAuthLoading.value = true
@@ -170,6 +215,73 @@ class MainViewModel(
                     _authError.value = err.message ?: "Login gagal"
                 }
             _isAuthLoading.value = false
+        }
+    }
+
+    fun loginWithGoogle(activity: Activity) {
+        viewModelScope.launch {
+            _isAuthLoading.value = true
+            _authError.value = null
+            repository.signInWithGoogle(activity)
+                .onSuccess { status ->
+                    val role = status.role ?: "kasir"
+                    val email = status.email ?: ""
+                    val name = status.displayName ?: email.substringBefore("@")
+                    _currentUser.value = UserEntity(
+                        id = 1L,
+                        name = name,
+                        email = email,
+                        password = "",
+                        role = role
+                    )
+                    showMessage("Cloud Sync aktif sebagai $name ($role)")
+                }
+                .onFailure { err ->
+                    _authError.value = err.message ?: "Gagal masuk dengan Google"
+                }
+            _isAuthLoading.value = false
+        }
+    }
+
+    fun connectGoogleCloud(activity: Activity) {
+        viewModelScope.launch {
+            repository.signInWithGoogle(activity)
+                .onSuccess { status ->
+                    showMessage("Sinkronisasi Cloud aktif (${status.email})")
+                }
+                .onFailure { err ->
+                    showMessage(err.message ?: "Gagal menghubungkan akun Google")
+                }
+        }
+    }
+
+    fun disconnectGoogleCloud() {
+        repository.signOutCloud()
+        showMessage("Sinkronisasi Cloud diputus (mode lokal)")
+    }
+
+    fun seedInitialDataToCloud(force: Boolean = false) {
+        viewModelScope.launch {
+            showMessage("Mengunggah data ke Cloud...")
+            repository.seedInitialDataToCloud(force)
+                .onSuccess { msg -> showMessage(msg) }
+                .onFailure { err -> showMessage(err.message ?: "Gagal unggah ke Cloud") }
+        }
+    }
+
+    fun inviteStaffEmail(email: String, name: String, role: String) {
+        viewModelScope.launch {
+            repository.inviteStaffEmail(email, name, role)
+                .onSuccess { showMessage("Undangan dikirim untuk $email") }
+                .onFailure { err -> showMessage(err.message ?: "Gagal membuat undangan") }
+        }
+    }
+
+    fun revokeStaffInvite(inviteId: String) {
+        viewModelScope.launch {
+            repository.revokeStaffInvite(inviteId)
+                .onSuccess { showMessage("Undangan dihapus") }
+                .onFailure { err -> showMessage(err.message ?: "Gagal menghapus undangan") }
         }
     }
 
@@ -187,11 +299,23 @@ class MainViewModel(
         _paymentMethod.value = method
     }
 
+    fun setPosTab(tab: Int) {
+        _posTab.value = tab.coerceIn(0, 3)
+    }
+
     fun addProductToCart(product: ProductEntity) {
+        if (product.stok <= 0) {
+            showMessage("Stok ${product.namaProduk} habis")
+            return
+        }
         val current = _cartItems.value.toMutableList()
         val idx = current.indexOfFirst { it.product?.id == product.id }
         if (idx >= 0) {
             val item = current[idx]
+            if (item.quantity + 1 > product.stok) {
+                showMessage("Stok ${product.namaProduk} hanya tersisa ${product.stok}")
+                return
+            }
             current[idx] = item.copy(quantity = item.quantity + 1)
         } else {
             current.add(
@@ -204,6 +328,20 @@ class MainViewModel(
             )
         }
         _cartItems.value = current
+    }
+
+    fun decrementProductFromCart(product: ProductEntity) {
+        val current = _cartItems.value.toMutableList()
+        val idx = current.indexOfFirst { it.product?.id == product.id }
+        if (idx >= 0) {
+            val item = current[idx]
+            if (item.quantity <= 1) {
+                current.removeAt(idx)
+            } else {
+                current[idx] = item.copy(quantity = item.quantity - 1)
+            }
+            _cartItems.value = current
+        }
     }
 
     fun addManualItemToCart(nama: String, harga: Double, qty: Int) {
@@ -223,11 +361,15 @@ class MainViewModel(
     fun updateCartQuantity(index: Int, delta: Int) {
         val current = _cartItems.value.toMutableList()
         if (index !in current.indices) return
-        val newQty = current[index].quantity + delta
+        val item = current[index]
+        val newQty = item.quantity + delta
         if (newQty <= 0) {
             current.removeAt(index)
+        } else if (item.product != null && newQty > item.product.stok) {
+            showMessage("Stok ${item.namaProduk} hanya tersisa ${item.product.stok}")
+            return
         } else {
-            current[index] = current[index].copy(quantity = newQty)
+            current[index] = item.copy(quantity = newQty)
         }
         _cartItems.value = current
     }
@@ -257,7 +399,7 @@ class MainViewModel(
             ).onSuccess { trx ->
                 _cartItems.value = emptyList()
                 _lastReceipt.value = trx
-                showMessage("Transaksi ${trx.transaction.transactionCode} berhasil!")
+                showMessage("Transaksi ${trx.transaction.transactionCode} berhasil")
             }.onFailure { err ->
                 showMessage(err.message ?: "Transaksi gagal")
             }
@@ -312,6 +454,27 @@ class MainViewModel(
         }
     }
 
+    fun voidTransaction(transactionId: Long) {
+        viewModelScope.launch {
+            repository.voidTransaction(transactionId)
+                .onSuccess {
+                    _lastReceipt.value = null
+                    showMessage("Transaksi dibatalkan, saldo & stok dikembalikan")
+                }
+                .onFailure { showMessage(it.message ?: "Gagal membatalkan transaksi") }
+        }
+    }
+
+    fun recalculateSantriSaldo(santriId: Long) {
+        viewModelScope.launch {
+            repository.recalculateSantriSaldo(santriId)
+                .onSuccess { newSaldo ->
+                    showMessage("Saldo dihitung ulang: ${Formatters.rupiahPlain(newSaldo)}")
+                }
+                .onFailure { showMessage(it.message ?: "Gagal menghitung ulang saldo") }
+        }
+    }
+
     fun observeSantriTransactions(santriId: Long): Flow<List<TransactionWithDetails>> =
         repository.observeSantriTransactions(santriId)
 
@@ -323,6 +486,19 @@ class MainViewModel(
             repository.saveSantri(santri)
                 .onSuccess { showMessage("Data santri tersimpan") }
                 .onFailure { showMessage(it.message ?: "Gagal menyimpan santri") }
+        }
+    }
+
+    fun deleteSantri(santriId: Long) {
+        viewModelScope.launch {
+            repository.softDeleteSantri(santriId)
+                .onSuccess {
+                    if (_selectedSantriId.value == santriId) {
+                        _selectedSantriId.value = null
+                    }
+                    showMessage("Santri dinonaktifkan")
+                }
+                .onFailure { showMessage(it.message ?: "Gagal menghapus santri") }
         }
     }
 
@@ -352,6 +528,14 @@ class MainViewModel(
         }
     }
 
+    fun deleteProduct(productId: Long) {
+        viewModelScope.launch {
+            repository.deleteProduct(productId)
+                .onSuccess { showMessage("Produk berhasil dihapus") }
+                .onFailure { showMessage(it.message ?: "Gagal menghapus produk") }
+        }
+    }
+
     fun adjustProductStock(product: ProductEntity, delta: Int) {
         viewModelScope.launch {
             repository.adjustProductStock(product, delta)
@@ -376,6 +560,18 @@ class MainViewModel(
         }
     }
 
+    fun changeOwnPassword(newPassword: String) {
+        val user = _currentUser.value ?: return
+        viewModelScope.launch {
+            repository.updateUserPassword(user, newPassword)
+                .onSuccess { updated ->
+                    _currentUser.value = updated
+                    showMessage("Password berhasil diperbarui")
+                }
+                .onFailure { showMessage(it.message ?: "Gagal ubah password") }
+        }
+    }
+
     fun sendDebtWhatsApp(context: Context, santri: SantriEntity, useFonnteApi: Boolean) {
         val settings = settingsMap.value
         val pesantrenName = settings["pesantren_name"].orEmpty().ifBlank { "e-Kantin Pesantren" }
@@ -386,8 +582,11 @@ class MainViewModel(
             val status = settings["whatsapp_status"] ?: "inactive"
             val token = settings["whatsapp_token"].orEmpty()
             if (status != "active" || token.isBlank()) {
-                showMessage("WhatsApp Fonnte belum aktif/token kosong, membuka WhatsApp langsung...")
-                Formatters.openWhatsAppIntent(context, santri.noHpOrangTua, message)
+                val ok = Formatters.openWhatsAppIntent(context, santri.noHpOrangTua, message)
+                showMessage(
+                    if (ok) "Token Fonnte belum aktif, membuka WhatsApp langsung..."
+                    else "Nomor HP wali santri tidak valid"
+                )
                 return
             }
             viewModelScope.launch {
@@ -404,11 +603,14 @@ class MainViewModel(
         }
     }
 
-    fun exportSqlBackup() {
+    fun exportSqlBackup(context: Context) {
         viewModelScope.launch {
             repository.exportSqlBackupFile()
                 .onSuccess { file ->
-                    showMessage("Backup SQL diekspor ke: ${file.absolutePath}")
+                    val shared = Formatters.shareFileIntent(context, file)
+                    if (!shared) {
+                        showMessage("Backup SQL tersimpan di: ${file.absolutePath}")
+                    }
                 }
                 .onFailure { err ->
                     showMessage("Gagal export SQL: ${err.message}")
@@ -419,7 +621,7 @@ class MainViewModel(
     fun restoreSeedBackup() {
         viewModelScope.launch {
             repository.reimportSeedBackup()
-                .onSuccess { showMessage("Data berhasil dipulihkan dari backup SQL repo") }
+                .onSuccess { showMessage("Data berhasil dipulihkan dari backup SQL awal") }
                 .onFailure { err -> showMessage("Gagal restore: ${err.message}") }
         }
     }

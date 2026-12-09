@@ -16,41 +16,45 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 val EmeraldPrimary = Color(0xFF059669)
+val EmeraldDeep = Color(0xFF064E3B)
 val EmeraldDark = Color(0xFF065F46)
+val EmeraldSoft = Color(0xFFECFDF5)
 val EmeraldLightContainer = Color(0xFFD1FAE5)
-val EmeraldOnContainer = Color(0xFF022C22)
+val EmeraldOnContainer = Color(0xFF064E3B)
 
 val AmberAccent = Color(0xFFD97706)
+val AmberSoft = Color(0xFFFFFBEB)
 val AmberContainer = Color(0xFFFEF3C7)
-val AmberOnContainer = Color(0xFF451A03)
+val AmberOnContainer = Color(0xFF78350F)
 
 val DebtRed = Color(0xFFDC2626)
+val DebtSoft = Color(0xFFFEF2F2)
 val DebtContainer = Color(0xFFFEE2E2)
-val DebtOnContainer = Color(0xFF450A0A)
+val DebtOnContainer = Color(0xFF7F1D1D)
 
-val SlateBackground = Color(0xFFF8FAFC)
+val SlateBackground = Color(0xFFF5F7F6)
 val SlateSurface = Color(0xFFFFFFFF)
-val SlateSurfaceVariant = Color(0xFFF1F5F9)
-val SlateText = Color(0xFF0F172A)
-val SlateSubtext = Color(0xFF475569)
-val SlateOutline = Color(0xFFE2E8F0)
+val SlateSurfaceVariant = Color(0xFFEEF2F0)
+val SlateText = Color(0xFF111827)
+val SlateSubtext = Color(0xFF6B7280)
+val SlateOutline = Color(0xFFE5E7EB)
 
 private val LightColors = lightColorScheme(
     primary = EmeraldPrimary,
     onPrimary = Color.White,
-    primaryContainer = EmeraldLightContainer,
-    onPrimaryContainer = EmeraldOnContainer,
+    primaryContainer = EmeraldSoft,
+    onPrimaryContainer = EmeraldDeep,
     secondary = AmberAccent,
     onSecondary = Color.White,
-    secondaryContainer = AmberContainer,
+    secondaryContainer = AmberSoft,
     onSecondaryContainer = AmberOnContainer,
     tertiary = Color(0xFF0284C7),
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFE0F2FE),
+    tertiaryContainer = Color(0xFFF0F9FF),
     onTertiaryContainer = Color(0xFF0C4A6E),
     error = DebtRed,
     onError = Color.White,
-    errorContainer = DebtContainer,
+    errorContainer = DebtSoft,
     onErrorContainer = DebtOnContainer,
     background = SlateBackground,
     onBackground = SlateText,
@@ -64,7 +68,7 @@ private val LightColors = lightColorScheme(
 private val DarkColors = darkColorScheme(
     primary = Color(0xFF34D399),
     onPrimary = Color(0xFF022C22),
-    primaryContainer = Color(0xFF065F46),
+    primaryContainer = Color(0xFF064E3B),
     onPrimaryContainer = Color(0xFFD1FAE5),
     secondary = Color(0xFFFBBF24),
     onSecondary = Color(0xFF451A03),
@@ -72,19 +76,19 @@ private val DarkColors = darkColorScheme(
     onSecondaryContainer = Color(0xFFFEF3C7),
     tertiary = Color(0xFF38BDF8),
     onTertiary = Color(0xFF082F49),
-    tertiaryContainer = Color(0xFF075985),
+    tertiaryContainer = Color(0xFF0C4A6E),
     onTertiaryContainer = Color(0xFFE0F2FE),
     error = Color(0xFFF87171),
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF7F1D1D),
     onErrorContainer = Color(0xFFFEE2E2),
-    background = Color(0xFF0B1120),
-    onBackground = Color(0xFFF8FAFC),
-    surface = Color(0xFF111827),
-    onSurface = Color(0xFFF8FAFC),
+    background = Color(0xFF0B1117),
+    onBackground = Color(0xFFF9FAFB),
+    surface = Color(0xFF131B24),
+    onSurface = Color(0xFFF9FAFB),
     surfaceVariant = Color(0xFF1E293B),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF334155)
+    onSurfaceVariant = Color(0xFF9CA3AF),
+    outline = Color(0xFF2B3648)
 )
 
 private val EKantinTypography = Typography(
@@ -107,7 +111,7 @@ private val EKantinTypography = Typography(
     ),
     titleMedium = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
+        fontSize = 15.sp,
         lineHeight = 22.sp
     ),
     titleSmall = TextStyle(
@@ -134,6 +138,11 @@ private val EKantinTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp
+    ),
+    labelSmall = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 14.sp
     )
 )
 

@@ -8,7 +8,6 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import java.io.BufferedReader
 import java.io.InputStreamReader
-import java.util.concurrent.Executors
 
 @Database(
     entities = [
@@ -55,6 +54,16 @@ abstract class EKantinDatabase : RoomDatabase() {
                         super.onCreate(db)
                         seedDatabaseFromAsset(appContext, db)
                     }
+
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        super.onOpen(db)
+                        val count = db.query("SELECT COUNT(*) FROM users").use { c ->
+                            if (c.moveToFirst()) c.getInt(0) else 0
+                        }
+                        if (count == 0) {
+                            seedDatabaseFromAsset(appContext, db)
+                        }
+                    }
                 })
                 .build()
         }
@@ -83,19 +92,6 @@ abstract class EKantinDatabase : RoomDatabase() {
             } finally {
                 if (db.inTransaction()) {
                     db.endTransaction()
-                }
-            }
-        }
-
-        fun ensureSeeded(context: Context, database: EKantinDatabase) {
-            Executors.newSingleThreadExecutor().execute {
-                val db = database.openHelper.writableDatabase
-                val cursor = db.query("SELECT COUNT(*) FROM users")
-                val userCount = cursor.use {
-                    if (it.moveToFirst()) it.getInt(0) else 0
-                }
-                if (userCount == 0) {
-                    seedDatabaseFromAsset(context.applicationContext, db)
                 }
             }
         }

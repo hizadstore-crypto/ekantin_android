@@ -1,5 +1,6 @@
 package com.ekantin.nativeapp.ui.screens
 
+import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -16,22 +17,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.ekantin.nativeapp.ui.theme.EmeraldDark
+import com.ekantin.nativeapp.ui.theme.EmeraldDeep
 import com.ekantin.nativeapp.ui.theme.EmeraldPrimary
 import com.ekantin.nativeapp.ui.viewmodel.MainViewModel
 
 @Composable
 fun LoginScreen(viewModel: MainViewModel) {
+    val context = LocalContext.current
+    val activity = context as? Activity
     val settings by viewModel.settingsMap.collectAsState()
-    val santriCount by viewModel.santriList.collectAsState()
-    val productCount by viewModel.products.collectAsState()
-    val totalTrx by viewModel.totalTransactionCount.collectAsState()
     val authError by viewModel.authError.collectAsState()
     val isLoading by viewModel.isAuthLoading.collectAsState()
 
@@ -41,50 +43,53 @@ fun LoginScreen(viewModel: MainViewModel) {
 
     val appName = settings["app_name"]?.ifBlank { null } ?: "e-Kantin Pesantren"
     val pesantrenName = settings["pesantren_name"]?.ifBlank { null } ?: "Ponpes Anak-Anak Rohmatul Ummah"
-    val address = settings["pesantren_address"]?.ifBlank { null } ?: "Jekulo Kidul, Kudus"
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        EmeraldDark,
-                        EmeraldPrimary,
-                        MaterialTheme.colorScheme.background
-                    ),
-                    startY = 0f,
-                    endY = 950f
-                )
-            )
+            .background(MaterialTheme.colorScheme.background)
     ) {
+        // Subtle calm header banner
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(250.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(EmeraldDeep, EmeraldPrimary)
+                    )
+                )
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 32.dp)
+                .padding(horizontal = 24.dp, vertical = 32.dp)
                 .systemBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
 
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Storefront,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(38.dp)
-                )
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Storefront,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
                 Text(
                     text = appName,
                     style = MaterialTheme.typography.headlineMedium,
@@ -92,13 +97,9 @@ fun LoginScreen(viewModel: MainViewModel) {
                 )
                 Text(
                     text = pesantrenName,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
-                )
-                Text(
-                    text = address,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f)
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                    textAlign = TextAlign.Center
                 )
             }
 
@@ -106,17 +107,23 @@ fun LoginScreen(viewModel: MainViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 4.dp,
-                shadowElevation = 6.dp
+                shadowElevation = 3.dp
             ) {
                 Column(
-                    modifier = Modifier.padding(22.dp),
+                    modifier = Modifier.padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Text(
-                        text = "Masuk Akun Petugas",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Masuk Akun",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = "Gunakan akun Admin, Pengurus, atau Kasir",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
                     OutlinedTextField(
                         value = email,
@@ -160,7 +167,7 @@ fun LoginScreen(viewModel: MainViewModel) {
 
                     if (!authError.isNullOrBlank()) {
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.errorContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -179,7 +186,7 @@ fun LoginScreen(viewModel: MainViewModel) {
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(50.dp)
                     ) {
                         if (isLoading) {
                             CircularProgressIndicator(
@@ -188,79 +195,42 @@ fun LoginScreen(viewModel: MainViewModel) {
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                         } else {
-                            Icon(Icons.Rounded.Login, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Masuk Sekarang", style = MaterialTheme.typography.labelLarge)
+                            Text("Masuk Lokal", style = MaterialTheme.typography.labelLarge)
                         }
                     }
 
-                    HorizontalDivider()
+                    OutlinedButton(
+                        onClick = { activity?.let { viewModel.loginWithGoogle(it) } },
+                        enabled = !isLoading && activity != null,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Masuk Google (Sync Multi-HP)", style = MaterialTheme.typography.labelLarge)
+                    }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Akun Bawaan Database SQL:",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            Triple("Admin", "admin@kantin.net", ""),
+                            Triple("Pengurus", "pengurus@kantin.test", "password"),
+                            Triple("Kasir", "kasir@kantin.test", "password")
+                        ).forEach { (label, mail, pass) ->
+                            FilterChip(
+                                selected = email.equals(mail, ignoreCase = true),
                                 onClick = {
-                                    email = "admin@kantin.net"
-                                    password = ""
+                                    email = mail
+                                    password = pass
                                 },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                            ) {
-                                Text("Admin", style = MaterialTheme.typography.labelMedium)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    email = "pengurus@kantin.test"
-                                    password = "password"
-                                },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                            ) {
-                                Text("Pengurus", style = MaterialTheme.typography.labelMedium)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    email = "kasir@kantin.test"
-                                    password = "password"
-                                },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                            ) {
-                                Text("Kasir", style = MaterialTheme.typography.labelMedium)
-                            }
+                                label = { Text(label) },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                    }
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${santriCount.size}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                        Text("Santri", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${productCount.size}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                        Text("Produk", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("$totalTrx", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                        Text("Transaksi SQL", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

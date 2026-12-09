@@ -3,17 +3,21 @@ package com.ekantin.nativeapp.util
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
 import com.ekantin.nativeapp.data.local.SantriEntity
 import com.ekantin.nativeapp.data.local.TransactionWithDetails
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.text.NumberFormat
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -25,6 +29,7 @@ object Formatters {
     private val dbDateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
     private val displayDateTimeFormatter = DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", indonesiaLocale)
     private val displayDateFormatter = DateTimeFormatter.ofPattern("dd MMM yyyy", indonesiaLocale)
+    private val displayMonthFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", indonesiaLocale)
 
     fun rupiah(amount: Double): String {
         return currencyFormat.format(amount).replace("Rp", "Rp ").replace("  ", " ")
@@ -39,9 +44,37 @@ object Formatters {
 
     fun nowDbTimestamp(): String = LocalDateTime.now().format(dbDateTimeFormatter)
 
-    fun todayDbPrefix(): String = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
+    fun todayDbPrefix(): String = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
 
-    fun currentMonthPrefix(): String = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM"))
+    fun currentMonthPrefix(): String = YearMonth.now().format(DateTimeFormatter.ofPattern("yyyy-MM"))
+
+    fun shiftDatePrefix(datePrefix: String, deltaDays: Long): String {
+        return try {
+            LocalDate.parse(datePrefix).plusDays(deltaDays).format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
+        } catch (_: Exception) {
+            todayDbPrefix()
+        }
+    }
+
+    fun shiftMonthPrefix(monthPrefix: String, deltaMonths: Long): String {
+        return try {
+            YearMonth.parse(monthPrefix).plusMonths(deltaMonths).format(DateTimeFormatter.ofPattern("yyyy-MM"))
+        } catch (_: Exception) {
+            currentMonthPrefix()
+        }
+    }
+
+    fun formatPeriodLabel(prefix: String, isMonthly: Boolean): String {
+        return try {
+            if (isMonthly) {
+                YearMonth.parse(prefix).format(displayMonthFormatter)
+            } else {
+                LocalDate.parse(prefix).format(displayDateFormatter)
+            }
+        } catch (_: Exception) {
+            prefix
+        }
+    }
 
     fun formatDateTime(raw: String?): String {
         if (raw.isNullOrBlank()) return "-"
@@ -154,6 +187,40 @@ object Formatters {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun shareTextIntent(context: Context, text: String, title: String = "Bagikan Struk"): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            val chooser = Intent.createChooser(intent, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun shareFileIntent(context: Context, file: File, title: String = "Bagikan Backup SQL"): Boolean {
+        return try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/sql"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(intent, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
             true
         } catch (_: Exception) {
             false

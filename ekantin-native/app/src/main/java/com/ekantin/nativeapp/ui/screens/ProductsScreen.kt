@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -51,83 +52,110 @@ fun ProductsScreen(viewModel: MainViewModel) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Cari nama atau kode produk...") },
+                placeholder = { Text("Cari produk...") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedBorderColor = Color.Transparent
+                ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
             )
 
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(categories) { cat ->
                     FilterChip(
                         selected = selectedCategory == cat,
                         onClick = { selectedCategory = cat },
-                        label = { Text(cat) }
+                        label = { Text(cat) },
+                        border = null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            selectedContainerColor = EmeraldSoft,
+                            selectedLabelColor = EmeraldDeep
+                        )
                     )
                 }
             }
 
             LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 84.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 84.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(filtered, key = { it.id }) { p ->
                     Surface(
                         onClick = { if (canManage) editingProduct = p },
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        shadowElevation = 0.5.dp
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(p.namaProduk, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                Text(
-                                    "${p.kodeProduk} • ${p.kategori ?: "Umum"}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    StatusBadge(
-                                        text = "Stok: ${p.stok}",
-                                        containerColor = if (p.stok <= 10) AmberContainer else EmeraldLightContainer,
-                                        contentColor = if (p.stok <= 10) AmberOnContainer else EmeraldOnContainer
+                                Text(p.namaProduk, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        p.kategori ?: "Umum",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        "Stok ${p.stok}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = when {
+                                            p.stok <= 0 -> DebtRed
+                                            p.stok <= 10 -> AmberAccent
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
                                     )
                                     if (!p.isActive) {
-                                        StatusBadge("Nonaktif", DebtContainer, DebtOnContainer)
+                                        StatusBadge("Nonaktif", DebtSoft, DebtRed)
                                     }
                                 }
                             }
-                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
                                     Formatters.rupiahPlain(p.harga),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 if (canManage) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Surface(
                                             onClick = { viewModel.adjustProductStock(p, -1) },
-                                            modifier = Modifier.size(32.dp)
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            modifier = Modifier.size(28.dp)
                                         ) {
-                                            Icon(Icons.Rounded.Remove, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Rounded.Remove, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            }
                                         }
-                                        IconButton(
+                                        Surface(
                                             onClick = { viewModel.adjustProductStock(p, 1) },
-                                            modifier = Modifier.size(32.dp)
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = EmeraldSoft,
+                                            modifier = Modifier.size(28.dp)
                                         ) {
-                                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Rounded.Add, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(16.dp))
+                                            }
                                         }
                                     }
                                 }
@@ -141,6 +169,8 @@ fun ProductsScreen(viewModel: MainViewModel) {
         if (canManage) {
             FloatingActionButton(
                 onClick = { showAddDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(16.dp)
@@ -157,6 +187,7 @@ fun ProductsScreen(viewModel: MainViewModel) {
                 viewModel.saveProduct(it)
                 showAddDialog = false
             },
+            onDelete = {},
             onDismiss = { showAddDialog = false }
         )
     }
@@ -168,6 +199,10 @@ fun ProductsScreen(viewModel: MainViewModel) {
                 viewModel.saveProduct(it)
                 editingProduct = null
             },
+            onDelete = {
+                viewModel.deleteProduct(p.id)
+                editingProduct = null
+            },
             onDismiss = { editingProduct = null }
         )
     }
@@ -177,6 +212,7 @@ fun ProductsScreen(viewModel: MainViewModel) {
 private fun ProductFormDialog(
     initial: ProductEntity?,
     onSave: (ProductEntity) -> Unit,
+    onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var kode by remember { mutableStateOf(initial?.kodeProduk ?: "") }
@@ -185,6 +221,7 @@ private fun ProductFormDialog(
     var stok by remember { mutableStateOf(initial?.stok?.toString() ?: "0") }
     var kategori by remember { mutableStateOf(initial?.kategori ?: "Makanan") }
     var active by remember { mutableStateOf(initial?.isActive ?: true) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -212,6 +249,17 @@ private fun ProductFormDialog(
                     Text("Produk Aktif")
                     Switch(checked = active, onCheckedChange = { active = it })
                 }
+                if (initial != null) {
+                    TextButton(
+                        onClick = { confirmDelete = true },
+                        colors = ButtonDefaults.textButtonColors(contentColor = DebtRed),
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Hapus Produk")
+                    }
+                }
             }
         },
         confirmButton = {
@@ -234,4 +282,24 @@ private fun ProductFormDialog(
             TextButton(onClick = onDismiss) { Text("Batal") }
         }
     )
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Hapus Produk?") },
+            text = { Text("Produk ${initial?.namaProduk} akan dihapus dari katalog.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmDelete = false
+                        onDelete()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = DebtRed)
+                ) { Text("Hapus") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Batal") }
+            }
+        )
+    }
 }

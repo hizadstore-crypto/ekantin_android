@@ -1,0 +1,522 @@
+{
+  "entities": {
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Authorized kantin staff member linked to a verified Google account UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "pengurus", "kasir"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "inviteId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "name", "role", "active", "inviteId", "createdAt", "updatedAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Email invitation created by Admin allowing another device/Google account to join.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "pengurus", "kasir"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "name", "role", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AppSetting": {
+      "title": "AppSetting",
+      "description": "Non-secret kantin application setting shared across staff devices.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["key", "value", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "AdminSecret": {
+      "title": "AdminSecret",
+      "description": "Admin-only secret configuration such as WhatsApp gateway API token.",
+      "type": "object",
+      "properties": {
+        "whatsappToken": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["whatsappToken", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "SyncMetadata": {
+      "title": "SyncMetadata",
+      "description": "Sentinel document recording initial cloud seed upload state.",
+      "type": "object",
+      "properties": {
+        "seededBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "santriCount": {
+          "type": "integer"
+        },
+        "productCount": {
+          "type": "integer"
+        },
+        "transactionCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["seededBy", "santriCount", "productCount", "transactionCount", "createdAt", "updatedAt"]
+    },
+    "Santri": {
+      "title": "Santri",
+      "description": "Santri account with deposit/debt balance and approval limits.",
+      "type": "object",
+      "properties": {
+        "localId": {
+          "type": "integer"
+        },
+        "nomorInduk": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "nama": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "kelasKamar": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "namaOrangTua": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "noHpOrangTua": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "saldo": {
+          "type": "number"
+        },
+        "statusHutang": {
+          "type": "string",
+          "enum": ["diizinkan", "belum_diizinkan", "diblokir"]
+        },
+        "batasHutang": {
+          "type": "number"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "deletedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "localId",
+        "nomorInduk",
+        "nama",
+        "kelasKamar",
+        "namaOrangTua",
+        "noHpOrangTua",
+        "saldo",
+        "statusHutang",
+        "batasHutang",
+        "isActive",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Kantin catalog item with price, stock count, and category.",
+      "type": "object",
+      "properties": {
+        "localId": {
+          "type": "integer"
+        },
+        "kodeProduk": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "namaProduk": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "harga": {
+          "type": "number"
+        },
+        "stok": {
+          "type": "integer"
+        },
+        "kategori": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["localId", "kodeProduk", "namaProduk", "harga", "stok", "isActive", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "KantinTransaction": {
+      "title": "KantinTransaction",
+      "description": "Synced kantin financial transaction (purchase, deposit, debt payment, or withdrawal).",
+      "type": "object",
+      "properties": {
+        "localId": {
+          "type": "integer"
+        },
+        "transactionCode": {
+          "type": "string",
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "santriDocId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "santriLocalId": {
+          "type": "integer"
+        },
+        "santriNama": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "kasirUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kasirName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "kasirLocalId": {
+          "type": "integer"
+        },
+        "transactionType": {
+          "type": "string",
+          "enum": [
+            "pembelian_cash",
+            "pembelian_deposit",
+            "pembelian_hutang",
+            "deposit_masuk",
+            "pembayaran_hutang",
+            "penarikan_saldo"
+          ]
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cash", "deposit", "hutang"]
+        },
+        "saldoSebelum": {
+          "type": "number"
+        },
+        "saldoSesudah": {
+          "type": "number"
+        },
+        "keterangan": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "transactionDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "summaryText": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "localId",
+        "transactionCode",
+        "santriDocId",
+        "santriLocalId",
+        "santriNama",
+        "kasirUid",
+        "kasirName",
+        "kasirLocalId",
+        "transactionType",
+        "totalAmount",
+        "paymentMethod",
+        "saldoSebelum",
+        "saldoSesudah",
+        "transactionDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TransactionDetail": {
+      "title": "TransactionDetail",
+      "description": "Line item belonging to a parent transaction document.",
+      "type": "object",
+      "properties": {
+        "productDocId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productLocalId": {
+          "type": "integer"
+        },
+        "namaProduk": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "harga": {
+          "type": "number"
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "subtotal": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["namaProduk", "harga", "quantity", "subtotal", "createdAt"]
+    },
+    "ApprovalHistory": {
+      "title": "ApprovalHistory",
+      "description": "Immutable audit record of santri debt status or limit changes.",
+      "type": "object",
+      "properties": {
+        "santriDocId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "santriLocalId": {
+          "type": "integer"
+        },
+        "actionType": {
+          "type": "string",
+          "enum": ["approved", "limit_changed", "blocked"]
+        },
+        "statusBefore": {
+          "type": "string",
+          "enum": ["diizinkan", "belum_diizinkan", "diblokir"]
+        },
+        "statusAfter": {
+          "type": "string",
+          "enum": ["diizinkan", "belum_diizinkan", "diblokir"]
+        },
+        "batasHutangBefore": {
+          "type": "number"
+        },
+        "batasHutangAfter": {
+          "type": "number"
+        },
+        "approvedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "keterangan": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "santriDocId",
+        "santriLocalId",
+        "actionType",
+        "statusBefore",
+        "statusAfter",
+        "batasHutangBefore",
+        "batasHutangAfter",
+        "approvedByUid",
+        "keterangan",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/staff/{uid}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Active authenticated kantin staff profiles keyed by Firebase UID."
+    },
+    "/staff_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Admin-managed email invitations for staff onboarding across devices."
+    },
+    "/settings/{settingKey}": {
+      "schema": { "$ref": "#/entities/AppSetting" },
+      "description": "Public kantin configuration values shared across staff devices."
+    },
+    "/admin_secrets/{secretId}": {
+      "schema": { "$ref": "#/entities/AdminSecret" },
+      "description": "Admin-only API tokens isolated from general staff reads."
+    },
+    "/metadata/{metaId}": {
+      "schema": { "$ref": "#/entities/SyncMetadata" },
+      "description": "Cloud initialization and seed sentinel metadata."
+    },
+    "/santri/{santriId}": {
+      "schema": { "$ref": "#/entities/Santri" },
+      "description": "Shared real-time santri directory and live balances."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Shared real-time product catalog and stock counts."
+    },
+    "/transactions/{trxId}": {
+      "schema": { "$ref": "#/entities/KantinTransaction" },
+      "description": "Shared real-time transaction ledger synced across devices."
+    },
+    "/transactions/{trxId}/details/{detailId}": {
+      "schema": { "$ref": "#/entities/TransactionDetail" },
+      "description": "Transaction line items stored in a bounded subcollection."
+    },
+    "/approval_history/{historyId}": {
+      "schema": { "$ref": "#/entities/ApprovalHistory" },
+      "description": "Immutable santri debt approval audit history."
+    }
+  }
+}

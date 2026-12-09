@@ -1,9 +1,14 @@
 package com.ekantin.nativeapp.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -12,12 +17,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ekantin.nativeapp.data.local.ProductEntity
 import com.ekantin.nativeapp.data.local.SantriEntity
+import com.ekantin.nativeapp.ui.components.SegmentedPillBar
 import com.ekantin.nativeapp.ui.theme.*
 import com.ekantin.nativeapp.ui.viewmodel.MainViewModel
 import com.ekantin.nativeapp.util.Formatters
@@ -25,20 +36,20 @@ import com.ekantin.nativeapp.util.Formatters
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PosScreen(viewModel: MainViewModel) {
+    val haptic = LocalHapticFeedback.current
     val santriList by viewModel.santriList.collectAsState()
     val selectedSantri by viewModel.selectedSantri.collectAsState()
     val products by viewModel.products.collectAsState()
     val cartItems by viewModel.cartItems.collectAsState()
     val paymentMethod by viewModel.paymentMethod.collectAsState()
+    val selectedTab by viewModel.posTab.collectAsState()
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 POS, 1 Deposit, 2 Bayar Hutang, 3 Tarik Saldo
     var showSantriPicker by remember { mutableStateOf(false) }
     var showCartSheet by remember { mutableStateOf(false) }
     var showManualItemDialog by remember { mutableStateOf(false) }
     var productSearch by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("Semua") }
 
-    // Form states for non-POS tabs
     var amountInput by remember { mutableStateOf("") }
     var noteInput by remember { mutableStateOf("") }
 
@@ -59,135 +70,198 @@ fun PosScreen(viewModel: MainViewModel) {
     val cartTotal = remember(cartItems) { cartItems.sumOf { it.subtotal } }
     val cartQtyTotal = remember(cartItems) { cartItems.sumOf { it.quantity } }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Santri Selection Header Card
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = 6.dp)
+    ) {
         Surface(
             onClick = { showSantriPicker = true },
-            shape = RoundedCornerShape(18.dp),
-            color = if (selectedSantri != null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 0.5.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 16.dp)
         ) {
             Row(
-                modifier = Modifier.padding(14.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.PersonSearch,
-                    contentDescription = null,
-                    tint = if (selectedSantri != null) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                selectedSantri == null -> MaterialTheme.colorScheme.surfaceVariant
+                                selectedSantri!!.isDebt -> DebtSoft
+                                else -> EmeraldSoft
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (selectedSantri == null) Icons.Rounded.PersonSearch else Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = when {
+                            selectedSantri == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            selectedSantri!!.isDebt -> DebtRed
+                            else -> EmeraldPrimary
+                        },
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     if (selectedSantri == null) {
-                        Text("Pilih Santri Terlebih Dahulu", style = MaterialTheme.typography.titleSmall)
-                        Text("Ketuk untuk cari nama / nomor induk", style = MaterialTheme.typography.bodySmall)
+                        Text("Pilih Santri", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Ketuk untuk mencari santri",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     } else {
                         val s = selectedSantri!!
                         Text(
-                            text = "${s.nama} (${s.nomorInduk})",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            text = s.nama,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        val saldoText = if (s.isDebt) {
-                            "Hutang: ${Formatters.rupiahPlain(s.currentDebt)} / Limit ${Formatters.rupiahPlain(s.batasHutang)}"
-                        } else {
-                            "Saldo: ${Formatters.rupiahPlain(s.saldo)}"
-                        }
                         Text(
-                            text = "${s.kelasKamar} • $saldoText",
+                            text = s.kelasKamar,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (s.isDebt) DebtRed else EmeraldDark
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-                Icon(Icons.Rounded.SwapHoriz, contentDescription = null)
-            }
-        }
-
-        // Mode Tabs
-        ScrollableTabRow(
-            selectedTabIndex = selectedTab,
-            edgePadding = 16.dp,
-            divider = {}
-        ) {
-            listOf("Belanja POS", "Setor Saldo", "Bayar Hutang", "Tarik Saldo").forEachIndexed { idx, title ->
-                Tab(
-                    selected = selectedTab == idx,
-                    onClick = { selectedTab = idx },
-                    text = { Text(title, maxLines = 1) }
+                if (selectedSantri != null) {
+                    val s = selectedSantri!!
+                    Text(
+                        text = if (s.isDebt) "-${Formatters.rupiahPlain(s.currentDebt)}" else Formatters.rupiahPlain(s.saldo),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (s.isDebt) DebtRed else EmeraldPrimary
+                    )
+                }
+                Icon(
+                    Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
+        Spacer(Modifier.height(10.dp))
+
+        SegmentedPillBar(
+            options = listOf("Belanja", "Deposit", "Bayar", "Tarik"),
+            selectedIndex = selectedTab,
+            onSelect = { viewModel.setPosTab(it) },
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+
+        Spacer(Modifier.height(10.dp))
+
         when (selectedTab) {
             0 -> {
-                // POS Catalog
                 Box(modifier = Modifier.weight(1f)) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .padding(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedTextField(
                                 value = productSearch,
                                 onValueChange = { productSearch = it },
-                                placeholder = { Text("Cari produk / kode...") },
+                                placeholder = { Text("Cari produk...") },
                                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                                 singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                    unfocusedBorderColor = Color.Transparent
+                                ),
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.weight(1f)
                             )
-                            FilledTonalIconButton(
+                            Surface(
                                 onClick = { showManualItemDialog = true },
-                                modifier = Modifier.size(52.dp)
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                shadowElevation = 0.5.dp,
+                                modifier = Modifier.size(54.dp)
                             ) {
-                                Icon(Icons.Rounded.AddShoppingCart, contentDescription = "Item Manual")
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.AddShoppingCart,
+                                        contentDescription = "Item Manual",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
 
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(categories) { cat ->
                                 FilterChip(
                                     selected = selectedCategory == cat,
                                     onClick = { selectedCategory = cat },
-                                    label = { Text(cat) }
+                                    label = { Text(cat) },
+                                    border = null,
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = MaterialTheme.colorScheme.surface,
+                                        selectedContainerColor = EmeraldSoft,
+                                        selectedLabelColor = EmeraldDeep
+                                    )
                                 )
                             }
                         }
 
-                        LazyColumn(
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
                             contentPadding = PaddingValues(
                                 start = 16.dp,
                                 end = 16.dp,
-                                top = 8.dp,
+                                top = 2.dp,
                                 bottom = if (cartItems.isNotEmpty()) 96.dp else 16.dp
                             ),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
                             items(filteredProducts, key = { it.id }) { product ->
                                 val qtyInCart = cartItems.find { it.product?.id == product.id }?.quantity ?: 0
-                                PosProductCard(
+                                PosProductGridCard(
                                     product = product,
                                     qtyInCart = qtyInCart,
-                                    onAdd = { viewModel.addProductToCart(product) }
+                                    onAdd = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.addProductToCart(product)
+                                    },
+                                    onDecrement = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.decrementProductFromCart(product)
+                                    }
                                 )
                             }
                         }
                     }
 
-                    // Bottom Cart Summary Bar
                     if (cartItems.isNotEmpty()) {
                         Surface(
                             onClick = { showCartSheet = true },
                             shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.primary,
+                            color = EmeraldDeep,
                             shadowElevation = 6.dp,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
@@ -203,36 +277,40 @@ fun PosScreen(viewModel: MainViewModel) {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Badge(
-                                        containerColor = MaterialTheme.colorScheme.onPrimary,
-                                        contentColor = MaterialTheme.colorScheme.primary
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = EmeraldPrimary
                                     ) {
-                                        Text("$cartQtyTotal")
+                                        Text(
+                                            text = "$cartQtyTotal",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
                                     }
                                     Column {
                                         Text(
                                             text = Formatters.rupiahPlain(cartTotal),
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onPrimary
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = Color.White
                                         )
                                         Text(
-                                            text = "Metode: ${paymentMethod.uppercase()}",
+                                            text = "Via ${paymentMethod.replaceFirstChar { it.uppercase() }}",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                            color = Color.White.copy(alpha = 0.78f)
                                         )
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "Bayar",
+                                        text = "Checkout",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onPrimary
+                                        color = Color.White
                                     )
-                                    Icon(
-                                        Icons.Rounded.ChevronRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary
-                                    )
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -241,13 +319,12 @@ fun PosScreen(viewModel: MainViewModel) {
             }
 
             else -> {
-                // Quick Financial Operation Form (Deposit / Bayar Hutang / Tarik Saldo)
                 val actionTitle = when (selectedTab) {
-                    1 -> "Setor Saldo (Deposit)"
-                    2 -> "Pembayaran Hutang Santri"
-                    else -> "Penarikan Saldo Tunai"
+                    1 -> "Setor Saldo Santri"
+                    2 -> "Pembayaran Hutang"
+                    else -> "Tarik Saldo Tunai"
                 }
-                val quickAmounts = listOf(10000, 20000, 50000, 100000, 150000, 200000)
+                val quickAmounts = listOf(10000, 20000, 50000, 100000, 150000)
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -256,22 +333,23 @@ fun PosScreen(viewModel: MainViewModel) {
                 ) {
                     item {
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+                            shadowElevation = 0.5.dp
                         ) {
                             Column(
-                                modifier = Modifier.padding(16.dp),
+                                modifier = Modifier.padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 Text(actionTitle, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
 
                                 if (selectedTab == 2 && selectedSantri != null && selectedSantri!!.isDebt) {
-                                    OutlinedButton(
+                                    FilledTonalButton(
                                         onClick = { amountInput = selectedSantri!!.currentDebt.toInt().toString() },
+                                        shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text("Lunasi Semua Hutang (${Formatters.rupiahPlain(selectedSantri!!.currentDebt)})")
+                                        Text("Lunasi Hutang (${Formatters.rupiahPlain(selectedSantri!!.currentDebt)})")
                                     }
                                 }
 
@@ -287,9 +365,14 @@ fun PosScreen(viewModel: MainViewModel) {
 
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(quickAmounts) { nominal ->
-                                        AssistChip(
+                                        FilterChip(
+                                            selected = amountInput == nominal.toString(),
                                             onClick = { amountInput = nominal.toString() },
-                                            label = { Text(Formatters.rupiahPlain(nominal.toDouble())) }
+                                            label = { Text(Formatters.rupiahPlain(nominal.toDouble())) },
+                                            border = null,
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                            )
                                         )
                                     }
                                 }
@@ -297,7 +380,7 @@ fun PosScreen(viewModel: MainViewModel) {
                                 OutlinedTextField(
                                     value = noteInput,
                                     onValueChange = { noteInput = it },
-                                    label = { Text("Keterangan (Opsional)") },
+                                    label = { Text("Catatan (Opsional)") },
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
@@ -320,9 +403,7 @@ fun PosScreen(viewModel: MainViewModel) {
                                         .fillMaxWidth()
                                         .height(50.dp)
                                 ) {
-                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Proses $actionTitle")
+                                    Text("Simpan Transaksi")
                                 }
                             }
                         }
@@ -365,54 +446,110 @@ fun PosScreen(viewModel: MainViewModel) {
 }
 
 @Composable
-private fun PosProductCard(
+private fun PosProductGridCard(
     product: ProductEntity,
     qtyInCart: Int,
-    onAdd: () -> Unit
+    onAdd: () -> Unit,
+    onDecrement: () -> Unit
 ) {
+    val isOutOfStock = product.stok <= 0
+
     Surface(
         onClick = onAdd,
-        shape = RoundedCornerShape(14.dp),
+        enabled = !isOutOfStock,
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(
-            width = if (qtyInCart > 0) 1.5.dp else 1.dp,
-            color = if (qtyInCart > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-        )
+        shadowElevation = if (qtyInCart > 0) 2.dp else 0.5.dp,
+        border = if (qtyInCart > 0) {
+            androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else null,
+        modifier = Modifier.alpha(if (isOutOfStock) 0.5f else 1f)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = product.namaProduk,
                     style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
+                    maxLines = 2,
+                    minLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${product.kodeProduk} • ${product.kategori ?: "Umum"} • Stok: ${product.stok}",
+                    text = if (isOutOfStock) "Stok habis" else "Stok ${product.stok}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = when {
+                        isOutOfStock -> DebtRed
+                        product.stok <= 5 -> AmberAccent
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
             }
-            Text(
-                text = Formatters.rupiahPlain(product.harga),
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = MaterialTheme.colorScheme.primary
-            )
-            if (qtyInCart > 0) {
-                Badge(containerColor = MaterialTheme.colorScheme.primary) {
-                    Text("${qtyInCart}x", modifier = Modifier.padding(horizontal = 4.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = Formatters.rupiahPlain(product.harga),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                if (qtyInCart > 0) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Surface(
+                            onClick = onDecrement,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Remove, contentDescription = null, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                        Text(
+                            text = "$qtyInCart",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Surface(
+                            onClick = onAdd,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(if (isOutOfStock) DebtSoft else EmeraldSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isOutOfStock) Icons.Rounded.Block else Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = if (isOutOfStock) DebtRed else EmeraldPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
-            } else {
-                Icon(Icons.Rounded.AddCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -453,7 +590,7 @@ private fun SantriPickerSheet(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Cari nama, nomor induk, atau kamar...") },
+                placeholder = { Text("Cari nama atau kamar...") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -466,7 +603,7 @@ private fun SantriPickerSheet(
                 items(filtered, key = { it.id }) { s ->
                     Surface(
                         onClick = { onSelect(s) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Row(
@@ -479,15 +616,18 @@ private fun SantriPickerSheet(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(s.nama, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "${s.nomorInduk} • ${s.kelasKamar}",
+                                    s.kelasKamar,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Text(
                                 text = if (s.isDebt) "-${Formatters.rupiahPlain(s.currentDebt)}" else Formatters.rupiahPlain(s.saldo),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = if (s.isDebt) DebtRed else EmeraldDark
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (s.isDebt) DebtRed else EmeraldPrimary
                             )
                         }
                     }
@@ -508,6 +648,10 @@ private fun CartCheckoutSheet(
     val cartItems by viewModel.cartItems.collectAsState()
     val total = cartItems.sumOf { it.subtotal }
     var note by remember { mutableStateOf("") }
+    var cashPaidInput by remember { mutableStateOf(total.toInt().toString()) }
+
+    val cashPaid = cashPaidInput.toDoubleOrNull() ?: 0.0
+    val cashChange = cashPaid - total
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -522,14 +666,14 @@ private fun CartCheckoutSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Keranjang Belanja", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                Text("Rincian Belanja", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
                 TextButton(onClick = { viewModel.clearCart(); onDismiss() }) {
                     Text("Kosongkan", color = DebtRed)
                 }
             }
 
             LazyColumn(
-                modifier = Modifier.heightIn(max = 220.dp),
+                modifier = Modifier.heightIn(max = 180.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(cartItems.size) { index ->
@@ -542,7 +686,7 @@ private fun CartCheckoutSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(item.namaProduk, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "${Formatters.rupiahPlain(item.harga)} x ${item.quantity} = ${Formatters.rupiahPlain(item.subtotal)}",
+                                "${Formatters.rupiahPlain(item.harga)} x ${item.quantity}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -563,20 +707,85 @@ private fun CartCheckoutSheet(
             HorizontalDivider()
 
             Text("Metode Pembayaran", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("deposit" to "Deposit", "cash" to "Cash", "hutang" to "Hutang").forEach { (key, label) ->
-                    FilterChip(
-                        selected = paymentMethod == key,
-                        onClick = { viewModel.setPaymentMethod(key) },
-                        label = { Text(label) }
+            SegmentedPillBar(
+                options = listOf("Deposit", "Cash", "Hutang"),
+                selectedIndex = when (paymentMethod) {
+                    "cash" -> 1
+                    "hutang" -> 2
+                    else -> 0
+                },
+                onSelect = { idx ->
+                    viewModel.setPaymentMethod(
+                        when (idx) {
+                            1 -> "cash"
+                            2 -> "hutang"
+                            else -> "deposit"
+                        }
                     )
+                }
+            )
+
+            // Cash Change Calculator when Cash is selected
+            if (paymentMethod == "cash") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = cashPaidInput,
+                        onValueChange = { v -> cashPaidInput = v.filter { it.isDigit() } },
+                        label = { Text("Uang Diterima (Rp)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item {
+                            FilterChip(
+                                selected = cashPaidInput == total.toInt().toString(),
+                                onClick = { cashPaidInput = total.toInt().toString() },
+                                label = { Text("Uang Pas") },
+                                border = null
+                            )
+                        }
+                        items(listOf(10000, 20000, 50000, 100000)) { amt ->
+                            FilterChip(
+                                selected = cashPaidInput == amt.toString(),
+                                onClick = { cashPaidInput = amt.toString() },
+                                label = { Text("${amt / 1000}rb") },
+                                border = null
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (cashChange >= 0) EmeraldSoft else DebtSoft,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (cashChange >= 0) "Kembalian" else "Kurang",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (cashChange >= 0) EmeraldDeep else DebtRed
+                            )
+                            Text(
+                                text = Formatters.rupiahPlain(kotlin.math.abs(cashChange)),
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (cashChange >= 0) EmeraldDeep else DebtRed
+                            )
+                        }
+                    }
                 }
             }
 
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                label = { Text("Catatan Transaksi (Opsional)") },
+                label = { Text("Catatan (Opsional)") },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -590,23 +799,33 @@ private fun CartCheckoutSheet(
                 Text("Total Tagihan", style = MaterialTheme.typography.titleMedium)
                 Text(
                     Formatters.rupiahPlain(total),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = MaterialTheme.colorScheme.primary
                 )
             }
 
+            val cashOk = paymentMethod != "cash" || cashChange >= 0
             Button(
                 onClick = {
                     viewModel.checkoutPurchase(note)
                     onDismiss()
                 },
-                enabled = selectedSantri != null && cartItems.isNotEmpty(),
+                enabled = selectedSantri != null && cartItems.isNotEmpty() && cashOk,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
             ) {
-                Text(if (selectedSantri == null) "Pilih Santri Dulu" else "Konfirmasi & Selesaikan")
+                Text(
+                    when {
+                        selectedSantri == null -> "Pilih Santri Dulu"
+                        !cashOk -> "Uang Tunai Kurang"
+                        else -> "Bayar Sekarang"
+                    }
+                )
             }
         }
     }
@@ -623,7 +842,7 @@ private fun ManualItemDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Tambah Item Manual") },
+        title = { Text("Item Manual") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
